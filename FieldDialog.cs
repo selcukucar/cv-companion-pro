@@ -6,8 +6,8 @@ using System.Windows.Forms;
 using Data = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Öz Geçmiş Asistanı / CV Assistant")]
-[assembly: AssemblyVersion("0.12.4.0")]
-[assembly: AssemblyInformationalVersion("0.12.4-preview")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyInformationalVersion("1.0.0")]
 
 internal sealed class FieldDialog : Form
 {

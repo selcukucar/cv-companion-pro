@@ -74,7 +74,7 @@ internal sealed class Editor : Form
 
     public Editor()
     {
-        Text = L.T("Öz Geçmiş Asistanı 0.12.4 — Önizleme", "CV Assistant 0.12.4 Preview");
+        Text = L.T("Öz Geçmiş Asistanı ", "CV Assistant ") + typeof(Editor).Assembly.GetName().Version.ToString(3);
         if (AppPaths.Portable) Text += L.T(" (Taşınabilir)", " (Portable)");
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(900, 560);
@@ -109,6 +109,7 @@ internal sealed class Editor : Form
         Command(help, "shortcuts", L.T("&Klavye kısayolları…", "&Keyboard shortcuts…"), Keys.None, OpenShortcuts);
         Command(help, "feedback", L.T("&Geri bildirim…", "&Feedback…"), Keys.None, OpenFeedback);
         Command(help, "updates", L.T("&Güncellemeleri denetle…", "Check for &updates…"), Keys.None, CheckForUpdates);
+        Command(help, "about", L.T("&Hakkında", "&About"), Keys.None, About);
         menu.Items.AddRange(new ToolStripItem[] { file, editMenu, view, tools, help });
         MainMenuStrip = menu;
 
@@ -619,6 +620,13 @@ internal sealed class Editor : Form
         {
             Alert(L.T("HTML kılavuzu açılamadı. ", "The HTML guide could not be opened. ") + error.Message);
         }
+    }
+
+    private void About()
+    {
+        ReadText(L.T("Hakkında", "About"), Text + Environment.NewLine + Environment.NewLine +
+            L.T("Paket: ", "Package: ") + (AppPaths.Portable ? L.T("Taşınabilir", "Portable") : L.T("Kurulumlu", "Installed")) +
+            Environment.NewLine + ReleaseUpdates.Repository);
     }
 
     private void OpenFeedback()

@@ -1,6 +1,6 @@
 # Öz Geçmiş Asistanı · CV Assistant
 
-[Windows 0.12.4 önizlemesini indir](https://github.com/selcukucar/cv-companion-pro/releases) · [Electron arşivi](https://github.com/selcukucar/cv-companion-pro/tree/archive/electron-v4)
+[Windows 1.0.0’ı indir](https://github.com/selcukucar/cv-companion-pro/releases/latest) · [Electron arşivi](https://github.com/selcukucar/cv-companion-pro/tree/archive/electron-v4)
 
 Windows 10 ve 11 ana hedeflerdir. 32 ve 64 bit Windows için AnyCPU olarak derlenir. Çalıştırmak için .NET Framework 4.8 veya üzeri gerekir. Windows 10 22H2 ve Windows 11 bu gereksinimi kutudan karşılar. Kurulum paketi gereken sürüm eksikse Microsoft indirme sayfasını açmayı teklif eder. Portable ZIP içinde de aynı sayfanın bağlantısı var. Windows 10 22H2 ve Windows 11 bu gereksinimi kutudan karşılar. Kurulum paketi gereken sürüm eksikse Microsoft indirme sayfasını açmayı teklif eder. Portable ZIP içinde de aynı sayfanın bağlantısı var.
 
