@@ -29,6 +29,7 @@ OutputBaseFilename=OzgecmisAsistani-{#AppVersion}-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=App.ico
 UninstallDisplayIcon={app}\OzgecmisAsistani.exe
 CloseApplications=yes
 RestartApplications=no

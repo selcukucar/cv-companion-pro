@@ -88,7 +88,8 @@ if ($TestSource) {
     $sources += (Resolve-Path -LiteralPath $TestSource).Path
     $exe = Join-Path $outputFolder 'ReleaseSmoke.exe'
 }
-& $compiler /nologo /noconfig /nostdlib+ $target $platform /optimize+ /warnaserror /nowarn:1685 "/out:$exe" @references @entryPoint @sources
+$icon = Join-Path $PSScriptRoot 'App.ico'
+& $compiler /nologo /noconfig /nostdlib+ $target $platform /optimize+ /warnaserror /nowarn:1685 "/out:$exe" "/win32icon:$icon" @references @entryPoint @sources
 if ($LASTEXITCODE -ne 0) { throw "Derleme başarısız ($LASTEXITCODE)." }
 
 $config = @"

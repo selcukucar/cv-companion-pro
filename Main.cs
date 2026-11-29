@@ -24,7 +24,9 @@ internal static class Program
             }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new Editor());
+            using (var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+            using (var editor = new Editor { Icon = icon })
+                Application.Run(editor);
         }
     }
 }
