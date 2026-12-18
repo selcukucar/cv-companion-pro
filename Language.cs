@@ -60,6 +60,10 @@ internal static class L
         { "Dil", "Language" },
         { "Seviye", "Level" },
         { "Ünvan ve Şirket", "Title and company" },
+        { "Bitiş (AA/YYYY)", "End date (MM/YYYY)" },
+        { "Halen burada çalışıyorum", "I currently work here" },
+        { "Halen devam ediyor", "Ongoing" },
+        { "Doğum tarihi, uyruk, askerlik ve medeni durumu çıktıda gösterme", "Leave date of birth, nationality, military service and marital status out of exports" },
     };
 
     public static string Language { get; private set; }
@@ -97,7 +101,7 @@ internal static class L
 
     public static string Field(string label)
     {
-        label = label.TrimEnd('*');
+        label = label.TrimEnd('*', '?');
         string translated;
         return Language == "en" && EnglishLabels.TryGetValue(label, out translated) ? translated : label;
     }

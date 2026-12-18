@@ -122,7 +122,7 @@ internal sealed class Editor : Form
 
     public Editor()
     {
-        Text = L.T("Öz Geçmiş Asistanı ", "CV Assistant ") + typeof(Editor).Assembly.GetName().Version.ToString(3);
+        Text = AppInfo.Product + " " + AppInfo.DisplayVersion;
         if (AppPaths.Portable) Text += L.T(" (Taşınabilir)", " (Portable)");
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(900, 560);
@@ -146,7 +146,9 @@ internal sealed class Editor : Form
         var editMenu = new ToolStripMenuItem(L.T("Dü&zen", "&Edit"));
         Command(editMenu, "undo", L.T("&Son silinen kaydı geri al", "&Undo last entry deletion"), Keys.Control | Keys.Z, UndoDelete);
         Command(editMenu, "find", L.T("CV’de &ara…", "&Find in CV…"), Keys.Control | Keys.F, FindInCv);
+        Command(editMenu, "duplicateEntry", L.T("Seçili kaydı ç&oğalt", "&Duplicate selected entry"), Keys.Control | Keys.D, DuplicateEntry);
         var view = new ToolStripMenuItem(L.T("&Görünüm", "&View"));
+        Command(view, "whereAmI", L.T("&Neredeyim?", "&Where am I?"), Keys.F5, WhereAmI);
         Command(view, "sections", L.T("&Bölümlere git", "Go to &sections"), Keys.F3, () => sections.Focus());
         Command(view, "preview", L.T("&Düz metin önizlemesi", "Plain text &preview"), Keys.F4, Preview);
         Command(view, "status", L.T("&Son işlem durumu", "&Last operation status"), Keys.F6, () => ReadText(L.T("Son işlem durumu", "Last operation status"), status.Text));
@@ -272,7 +274,7 @@ internal sealed class Editor : Form
             documents.Add(new Data { { "name", L.T("İlk taslak", "First draft") }, { "data", Model.NewCv() } });
         RenderDrafts();
         sections.SelectedIndex = 0;
-        status.Text = loadFailed ? L.T("Yerel kayıt devre dışı.", "Local saving is disabled.") : L.T("Kılavuz ve kısayollar Yardım menüsünde.", "Find the guide and shortcuts in the Help menu.");
+        SetStatus(loadFailed ? L.T("Yerel kayıt devre dışı.", "Local saving is disabled.") : L.T("Kılavuz ve kısayollar Yardım menüsünde.", "Find the guide and shortcuts in the Help menu."));
     }
 
     private bool Save(string message = null)
@@ -283,12 +285,12 @@ internal sealed class Editor : Form
             Directory.CreateDirectory(directory);
             // The previous library stays in taslaklar.json.bak so a damaged file can be recovered.
             Model.Write(Library, new Data { { "active", active }, { "drafts", documents } }, LibraryBackup);
-            status.Text = message ?? L.T("Taslak kaydedildi.", "Draft saved.");
+            SetStatus(message ?? L.T("Taslak kaydedildi.", "Draft saved."));
             return true;
         }
         catch (Exception error)
         {
-            status.Text = L.T("Taslak kaydedilemedi.", "The draft could not be saved.");
+            SetStatus(L.T("Taslak kaydedilemedi.", "The draft could not be saved."));
             Alert(L.T("Taslak kaydedilemedi. ", "The draft could not be saved. ") + error.Message);
             return false;
         }
@@ -399,6 +401,10 @@ internal sealed class Editor : Form
         entries.Visible = repeated && entries.Items.Count > 0;
         entries.TabStop = entries.Visible;
         entries.Enabled = entries.TabStop;
+        // The hint label cannot take focus, so it is also read with the section list and the next button.
+        sections.AccessibleDescription = sectionHint.Text;
+        add.AccessibleDescription = repeated && entries.Items.Count == 0 ? sectionHint.Text : null;
+        edit.AccessibleDescription = repeated ? null : sectionHint.Text;
         add.Enabled = repeated;
         edit.Enabled = !repeated || index >= 0;
         remove.Enabled = index >= 0;
@@ -418,8 +424,8 @@ internal sealed class Editor : Form
         {
             foreach (var field in section.Fields)
             {
-                if (field[0] == "refRequest") dialog.Flag(field[0], L.Field(field[1]), Equals(Model.Get(original, field[0]), true));
-                else dialog.Input(field[0], L.Field(field[1]), Model.Value(original, field[0]), field[1].EndsWith("*"));
+                if (Model.IsFlag(field)) dialog.Flag(field[0], L.Field(field[1]), Model.Checked(original, field[0]), FieldHint(field[0]));
+                else dialog.Input(field[0], L.Field(field[1]), Model.Value(original, field[0]), field[1].EndsWith("*"), false, FieldHint(field[0]));
             }
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
             dialog.CopyTo(changed);
@@ -427,9 +433,36 @@ internal sealed class Editor : Form
         if (personal) Cv["form"] = changed;
         else if (create) { Rows.Add(changed); index = Rows.Count - 1; }
         else Rows[index] = changed;
-        Save();
+        Save(create ? L.T("Kayıt eklendi.", "Entry added.") : L.T("Değişiklikler kaydedildi.", "Changes saved."));
         RenderRows(index);
         if (!personal) entries.Focus();
+    }
+
+    /// <summary>Help read by screen readers with a field: expected formats and what a check box changes.</summary>
+    private static string FieldHint(string key)
+    {
+        switch (key)
+        {
+            case "startDate":
+            case "endDate":
+            case "date":
+                return L.T("Örnek: 03/2024 veya yalnızca yıl, 2024.", "Example: 03/2024, or only the year, 2024.");
+            case "current":
+                return L.T("İşaretlenirse çıktıda bitiş tarihi yerine “Halen” yazılır.", "When checked, exports show “Present” instead of an end date.");
+            case "hideSensitive":
+                return L.T("Bilgiler taslakta kalır, yalnızca önizleme ve dışa aktarmada gösterilmez. Uluslararası başvurularda önerilir.",
+                    "The details stay in the draft and are only left out of the preview and exports. Recommended for international applications.");
+            case "description":
+            case "summary":
+            case "skills":
+                return L.T("Madde işaretli liste için satırı tire ve boşlukla başlatın.", "Start a line with a hyphen and a space for a bulleted list.");
+            case "linkedin":
+            case "website":
+            case "link":
+                return L.T("https:// ile başlayan tam adres.", "A full address starting with https://.");
+            default:
+                return null;
+        }
     }
 
     private void Remove()
@@ -446,12 +479,45 @@ internal sealed class Editor : Form
         if (entries.Enabled) entries.Focus(); else add.Focus();
     }
 
+    private void DuplicateEntry()
+    {
+        int index = entries.SelectedIndex;
+        if (Current.Key == "form" || index < 0)
+        {
+            SetStatus(L.T("Çoğaltmak için önce bir bölümdeki kaydı seçin.", "Select an entry in a section first."));
+            return;
+        }
+        var copy = Model.CopyCv(new Data { { "form", new Data() }, { Current.Key, new List<Data> { Rows[index] } } });
+        var row = ((List<Data>)copy[Current.Key])[0];
+        row["id"] = Guid.NewGuid().ToString("N");
+        Rows.Insert(index + 1, row);
+        if (!Save(L.T("Kayıt çoğaltıldı. Kopya seçili; düzenlemek için Enter.", "Entry duplicated. The copy is selected; press Enter to edit it.")))
+        {
+            Rows.RemoveAt(index + 1);
+            return;
+        }
+        RenderRows(index + 1);
+        entries.Focus();
+    }
+
+    /// <summary>Speaks where the user is: draft, section, entry and output language.</summary>
+    private void WhereAmI()
+    {
+        string where = string.Format(L.T("Taslak: {0}. Bölüm: {1}.", "Draft: {0}. Section: {1}."), drafts.Text, SectionText(Current));
+        if (entries.SelectedIndex >= 0 && Current.Key != "form")
+            where += " " + string.Format(L.T("Seçili kayıt: {0}, toplam {1}.", "Selected entry: {0} of {1}."), entries.Text, entries.Items.Count);
+        where += " " + string.Format(L.T("CV çıktı dili: {0}.", "CV output language: {0}."), OutputLanguage == "en" ? "English" : "Türkçe");
+        Control focused = ActiveControl ?? (Control)this;
+        if (!Speech.Announce(focused, where, true))
+            ReadText(L.T("Neredeyim?", "Where am I?"), where);
+    }
+
     private void UndoDelete()
     {
         DeletedRecord deleted;
         if (!lastDeletion.TryGetValue(Cv, out deleted))
         {
-            status.Text = L.T("Bu taslakta geri alınacak silme işlemi yok.", "This draft has no deletion to undo.");
+            SetStatus(L.T("Bu taslakta geri alınacak silme işlemi yok.", "This draft has no deletion to undo."));
             return;
         }
 
@@ -679,10 +745,10 @@ internal sealed class Editor : Form
             status.Text = L.T("Dosya kaydedildi: ", "File saved: ") + Path.GetFileName(dialog.FileName);
             if (format == ExportFormat.Json)
             {
-                MessageBox.Show(this, L.T("Dosya kaydedildi.", "File saved."), exportTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Confirm(this, status.Text, exportTitle);
                 return;
             }
-            if (MessageBox.Show(this, L.T("Dosya kaydedildi. Şimdi açılsın mı?", "File saved. Open it now?"), exportTitle,
+            if (MessageBox.Show(this, status.Text + Environment.NewLine + L.T("Şimdi açılsın mı?", "Open it now?"), exportTitle,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             try { Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true }); }
             catch (Exception error) { Alert(L.T("Dosya açılamadı. ", "The file could not be opened. ") + error.Message); }
@@ -817,7 +883,7 @@ internal sealed class Editor : Form
                             "Close and reopen the app to apply the language change."),
                         L.T("Ayarlar", "Settings"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
-                status.Text = L.T("Ayarlar kaydedildi.", "Settings saved.");
+                SetStatus(L.T("Ayarlar kaydedildi.", "Settings saved."));
             }
             catch (Exception error) { Alert(L.T("Ayarlar kaydedilemedi. ", "Settings could not be saved. ") + error.Message); }
         }
@@ -834,11 +900,24 @@ internal sealed class Editor : Form
         if (previousHeading != null) previousHeading.Dispose();
         if (previous != null) previous.Dispose();
         preferences = selected;
+        // Status messages are spoken with UIA notifications (see SetStatus), which screen readers announce
+        // wherever the focus is. A live region on the label as well would make them speak twice.
+        Speech.Enabled = selected.Announce;
+    }
 
-        // Older .NET Framework versions lack WinForms live region support.
-        var liveSetting = typeof(Label).GetProperty("LiveSetting");
-        if (liveSetting != null)
-            liveSetting.SetValue(status, Enum.Parse(liveSetting.PropertyType, selected.Announce ? "Polite" : "Off"), null);
+    /// <summary>Shows the message in the status bar and speaks it, unless announcements are turned off.</summary>
+    private void SetStatus(string message)
+    {
+        status.Text = message;
+        Control focused = ActiveForm != null ? ActiveForm.ActiveControl ?? (Control)ActiveForm : this;
+        Speech.Announce(focused ?? this, message);
+    }
+
+    /// <summary>Confirms a finished action: spoken when announcements are on, otherwise in a message box.</summary>
+    private void Confirm(IWin32Window owner, string message, string title)
+    {
+        if (!Speech.Announce(Form.ActiveForm ?? this, message))
+            MessageBox.Show(owner, message, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     protected override void Dispose(bool disposing)
@@ -873,9 +952,71 @@ internal sealed class Editor : Form
 
     private void About()
     {
-        ReadText(L.T("Hakkında", "About"), Text + Environment.NewLine + Environment.NewLine +
-            L.T("Paket: ", "Package: ") + (AppPaths.Portable ? L.T("Taşınabilir", "Portable") : L.T("Kurulumlu", "Installed")) +
-            Environment.NewLine + ReleaseUpdates.Repository);
+        string title = string.Format(L.T("{0} hakkında", "About {0}"), AppInfo.Product);
+        string content = AboutText();
+        using (var dialog = new Form {
+            Text = title, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(600, 400),
+            MinimumSize = new Size(460, 320), AutoScaleMode = AutoScaleMode.Font, Font = Font,
+            ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false
+        })
+        {
+            var text = new TextBox {
+                AccessibleName = title, Text = content, ReadOnly = true, Multiline = true,
+                ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, TabIndex = 0
+            };
+            var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(6), TabIndex = 1 };
+            Action<string> open = target =>
+            {
+                try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
+                catch (Exception error) { Alert(L.T("Bağlantı açılamadı. ", "The link could not be opened. ") + error.Message); }
+            };
+            ButtonFor(actions, L.T("&Web sayfası", "&Website"), () => open(ReleaseUpdates.Repository));
+            ButtonFor(actions, L.T("&Sürüm notları", "Release &notes"), () => open(ReleaseUpdates.Repository + "/releases"));
+            ButtonFor(actions, L.T("&Lisans", "&License"), () =>
+            {
+                string license = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "LICENSE");
+                open(File.Exists(license) ? license : ReleaseUpdates.Repository + "/blob/main/LICENSE");
+            });
+            ButtonFor(actions, L.T("Bilgileri k&opyala", "Co&py details"), () =>
+            {
+                try
+                {
+                    Clipboard.SetText(content, TextDataFormat.UnicodeText);
+                    Confirm(dialog, L.T("Sürüm bilgileri panoya kopyalandı. Hata bildirirken yapıştırabilirsiniz.",
+                        "Version details copied. You can paste them when reporting a problem."), title);
+                }
+                catch (ExternalException) { Alert(L.T("Pano şu anda kullanılamıyor. Yeniden deneyin.", "The clipboard is busy. Try again.")); }
+            });
+            var close = ButtonFor(actions, L.T("&Kapat", "&Close"), dialog.Close);
+            dialog.Controls.Add(text);
+            dialog.Controls.Add(actions);
+            dialog.CancelButton = close;
+            dialog.ActiveControl = text;
+            text.SelectionStart = 0;
+            // Product, version and developer are spoken at once; system details stay in the text for arrow-key reading.
+            int details = content.IndexOf(L.T("Sistem bilgileri", "System information"), StringComparison.Ordinal);
+            dialog.Shown += delegate { Speech.Announce(text, details > 0 ? content.Substring(0, details) : content); };
+            dialog.ShowDialog(this);
+        }
+    }
+
+    private string AboutText()
+    {
+        string nl = Environment.NewLine;
+        return AppInfo.Product + nl +
+            string.Format(L.T("Sürüm {0}", "Version {0}"), AppInfo.DisplayVersion) + " · " +
+                (AppPaths.Portable ? L.T("Taşınabilir paket", "Portable package") : L.T("Kurulumlu paket", "Installed package")) + nl +
+            L.T("Görme engelli kullanıcılar için ekran okuyucu uyumlu öz geçmiş hazırlama programı.",
+                "A screen reader friendly CV builder for blind and visually impaired users.") + nl + nl +
+            L.T("Geliştirici: ", "Developer: ") + AppInfo.Publisher + nl +
+            AppInfo.Copyright + ". " + L.T("MIT lisansı ile dağıtılır.", "Distributed under the MIT License.") + nl +
+            L.T("Web sayfası: ", "Website: ") + ReleaseUpdates.Repository + nl + nl +
+            L.T("Sistem bilgileri", "System information") + nl +
+            "Windows " + Environment.OSVersion.Version + (Environment.Is64BitOperatingSystem ? L.T(", 64 bit", ", 64-bit") : L.T(", 32 bit", ", 32-bit")) + nl +
+            ".NET Framework " + Environment.Version + nl +
+            L.T("Veri klasörü: ", "Data folder: ") + directory + nl + nl +
+            L.T("Üçüncü taraf bileşenler: PDFsharp 6.2.4 (MIT lisansı). Lisans metinleri program klasöründeki Licenses klasöründedir.",
+                "Third-party components: PDFsharp 6.2.4 (MIT License). License texts are in the Licenses folder in the program folder.");
     }
 
     private void OpenFeedback()
@@ -931,24 +1072,27 @@ internal sealed class Editor : Form
         if (checkingUpdates) return;
         checkingUpdates = true;
         string title = L.T("Güncellemeleri denetle", "Check for updates");
-        status.Text = L.T("GitHub sürümleri denetleniyor…", "Checking GitHub releases…");
+        SetStatus(L.T("GitHub sürümleri denetleniyor…", "Checking GitHub releases…"));
         try
         {
             var update = await ReleaseUpdates.Check();
             if (IsDisposed || Disposing) return;
+            // When a message box follows, only the status bar changes: the box itself is read by the screen reader.
             if (update == null)
             {
-                status.Text = L.T("Bu paket için daha yeni bir masaüstü sürümü bulunamadı.",
-                    "No newer desktop release was found for this package.");
+                status.Text = string.Format(L.T("Öz Geçmiş Asistanı güncel. Kullandığınız sürüm: {0}.",
+                    "CV Assistant is up to date. You are using version {0}."), AppInfo.DisplayVersion);
                 MessageBox.Show(this, status.Text, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            status.Text = string.Format(L.T("{0} sürümü indirilebilir.", "Version {0} is available."), update.Version);
-            string question = status.Text + Environment.NewLine +
+            status.Text = string.Format(L.T("{0} sürümü indirilebilir. Kullandığınız sürüm: {1}.", "Version {0} is available. You are using version {1}."),
+                AppInfo.Display(update.Version), AppInfo.DisplayVersion);
+            string question = status.Text + Environment.NewLine + Environment.NewLine +
                 L.T("Dosyayı şimdi indirmek ister misiniz?", "Would you like to download the file now?");
             if (MessageBox.Show(this, question, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                MessageBoxDefaultButton.Button1) != DialogResult.Yes) return;
 
+            string saved;
             using (var save = new SaveFileDialog {
                 Title = L.T("Güncelleme dosyasını kaydet", "Save update file"), FileName = update.Name,
                 Filter = AppPaths.Portable ? L.T("Portable ZIP (*.zip)|*.zip", "Portable ZIP (*.zip)|*.zip") :
@@ -956,12 +1100,27 @@ internal sealed class Editor : Form
             })
             {
                 if (save.ShowDialog(this) != DialogResult.OK) return;
-                status.Text = L.T("Güncelleme indiriliyor…", "Downloading the update…");
+                SetStatus(L.T("Güncelleme indiriliyor. Bu birkaç saniye sürebilir.", "Downloading the update. This may take a few seconds."));
                 await ReleaseUpdates.Download(update, save.FileName);
+                saved = save.FileName;
             }
             if (IsDisposed || Disposing) return;
             status.Text = L.T("Dosya indirildi ve SHA-256 özeti doğrulandı.", "The file was downloaded and its SHA-256 digest was verified.");
-            MessageBox.Show(this, status.Text, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (AppPaths.Portable)
+            {
+                MessageBox.Show(this, status.Text + Environment.NewLine + Environment.NewLine +
+                    L.T("Güncellemek için programı kapatın ve ZIP dosyasını bu klasöre çıkarın. Data klasörünü silmeyin.",
+                        "To update, close the app and extract the ZIP file into this folder. Keep the Data folder."),
+                    title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            // Installed edition: offer to start setup now; drafts are kept by the upgrade.
+            if (MessageBox.Show(this, status.Text + Environment.NewLine + Environment.NewLine +
+                    L.T("Kurulum şimdi başlatılsın mı? Öz Geçmiş Asistanı kapanır, taslaklarınız korunur.",
+                        "Start setup now? CV Assistant will close. Your drafts are kept."),
+                    title, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) != DialogResult.Yes) return;
+            Process.Start(new ProcessStartInfo(saved) { UseShellExecute = true });
+            Close();
         }
         catch (Exception error)
         {
@@ -987,8 +1146,9 @@ internal sealed class Editor : Form
                     try
                     {
                         Clipboard.SetText(content, TextDataFormat.UnicodeText);
-                        status.Text = L.T("Metin panoya kopyalandı.", "Text copied to the clipboard.");
-                        MessageBox.Show(dialog, status.Text, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        string copied = L.T("Metin panoya kopyalandı.", "Text copied to the clipboard.");
+                        status.Text = copied;
+                        Confirm(dialog, copied, title);
                     }
                     catch (System.Runtime.InteropServices.ExternalException)
                     {
@@ -1006,6 +1166,13 @@ internal sealed class Editor : Form
             dialog.CancelButton = close;
             dialog.ActiveControl = text;
             text.SelectionStart = 0;
+            // Short texts (status, About) are read in full at once; longer ones are read from the top on request.
+            dialog.Shown += delegate
+            {
+                Speech.Announce(text, content.Length <= 600 ? content :
+                    L.T("Metni okumak için ok tuşlarını veya ekran okuyucunuzun tümünü oku komutunu kullanın.",
+                        "Use the arrow keys or your screen reader's say all command to read the text."));
+            };
             dialog.ShowDialog(this);
         }
     }
@@ -1032,7 +1199,7 @@ internal sealed class Editor : Form
             {
                 Shortcuts.Save(ShortcutsPath, dialog.Assignments);
                 ApplyShortcuts(dialog.Assignments);
-                status.Text = L.T("Kısayollar kaydedildi.", "Shortcuts saved.");
+                SetStatus(L.T("Kısayollar kaydedildi.", "Shortcuts saved."));
             }
             catch (Exception error)
             {

@@ -24,13 +24,16 @@ internal static class WordExport
                     Type(x, "Default", "Extension", "rels", "application/vnd.openxmlformats-package.relationships+xml");
                     Type(x, "Override", "PartName", "/word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml");
                     Type(x, "Override", "PartName", "/word/styles.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml");
+                    Type(x, "Override", "PartName", "/word/numbering.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml");
                     Type(x, "Override", "PartName", "/docProps/core.xml", "application/vnd.openxmlformats-package.core-properties+xml");
                     x.WriteEndElement();
                 });
                 Relationship(package, "_rels/.rels",
                     Relationships + "officeDocument", "word/document.xml",
                     "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties", "docProps/core.xml");
-                Relationship(package, "word/_rels/document.xml.rels", Relationships + "styles", "styles.xml");
+                Relationship(package, "word/_rels/document.xml.rels", Relationships + "styles", "styles.xml",
+                    Relationships + "numbering", "numbering.xml");
+                Part(package, "word/numbering.xml", Numbering);
                 // Document title and language: read by screen readers and checked by Word's accessibility checker.
                 Part(package, "docProps/core.xml", x =>
                 {
@@ -121,6 +124,35 @@ internal static class WordExport
         Style(x, "Title", "Title", "40");
         Style(x, "Heading1", "heading 1", "28");
         Style(x, "Heading2", "heading 2", "24");
+        Style(x, "ListBullet", "List Bullet", "22");
+        x.WriteEndElement();
+    }
+
+    // One bullet list definition; Word and screen readers report these paragraphs as list items.
+    private static void Numbering(XmlWriter x)
+    {
+        x.WriteStartElement("w", "numbering", Word);
+        Start(x, "abstractNum");
+        Attr(x, "abstractNumId", "0");
+        ValueElement(x, "multiLevelType", "singleLevel");
+        Start(x, "lvl");
+        Attr(x, "ilvl", "0");
+        ValueElement(x, "start", "1");
+        ValueElement(x, "numFmt", "bullet");
+        ValueElement(x, "lvlText", "•");
+        ValueElement(x, "lvlJc", "left");
+        Start(x, "pPr");
+        Start(x, "ind");
+        Attr(x, "left", "360");
+        Attr(x, "hanging", "360");
+        x.WriteEndElement();
+        x.WriteEndElement();
+        x.WriteEndElement();
+        x.WriteEndElement();
+        Start(x, "num");
+        Attr(x, "numId", "1");
+        ValueElement(x, "abstractNumId", "0");
+        x.WriteEndElement();
         x.WriteEndElement();
     }
 
@@ -131,14 +163,22 @@ internal static class WordExport
         if (id == "Normal") Attr(x, "default", "1");
         Attr(x, "styleId", id);
         ValueElement(x, "name", name);
+        bool list = id == "ListBullet";
         if (id != "Normal")
         {
             ValueElement(x, "basedOn", "Normal");
-            ValueElement(x, "next", "Normal");
+            ValueElement(x, "next", list ? "ListBullet" : "Normal");
         }
         ValueElement(x, "qFormat", null);
         Start(x, "pPr");
-        if (id != "Normal") ValueElement(x, "keepNext", null);
+        if (list)
+        {
+            Start(x, "numPr");
+            ValueElement(x, "ilvl", "0");
+            ValueElement(x, "numId", "1");
+            x.WriteEndElement();
+        }
+        else if (id != "Normal") ValueElement(x, "keepNext", null);
         Start(x, "spacing");
         Attr(x, "before", id == "Heading1" ? "200" : id == "Heading2" ? "140" : "0");
         Attr(x, "after", id == "Title" ? "160" : "80");
@@ -147,7 +187,7 @@ internal static class WordExport
         if (id == "Heading2") ValueElement(x, "outlineLvl", "1");
         x.WriteEndElement();
         Start(x, "rPr");
-        if (id != "Normal") ValueElement(x, "b", null);
+        if (id != "Normal" && !list) ValueElement(x, "b", null);
         ValueElement(x, "sz", size);
         x.WriteEndElement();
         x.WriteEndElement();
@@ -159,7 +199,8 @@ internal static class WordExport
         if (level > 0)
         {
             Start(x, "pPr");
-            ValueElement(x, "pStyle", level == 2 ? "Title" : level == 3 ? "Heading2" : "Heading1");
+            ValueElement(x, "pStyle", level == Model.Title ? "Title" : level == Model.EntryHeading ? "Heading2" :
+                level == Model.ListItem ? "ListBullet" : "Heading1");
             x.WriteEndElement();
         }
         Start(x, "r");

@@ -28,15 +28,16 @@ internal sealed class Section
 internal static class Model
 {
     public static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
+    // Field labels: a trailing * marks a multi-line field, a trailing ? a check box.
     public static readonly Section[] Sections = {
-        new Section("form", "Kişisel bilgiler", "name=Ad soyad|title=Mesleki unvan|email=E-posta|phone=Telefon|city=Şehir|linkedin=LinkedIn|website=Web sitesi|birthdate=Doğum tarihi|nationality=Uyruk|military=Askerlik durumu|driver=Sürücü belgesi|marital=Medeni durum"),
-        new Section("form", "Özet ve beceriler", "summary=Profesyonel özet*|skills=Beceriler*|hobbies=Hobiler*|refRequest=Referanslar talep üzerine paylaşılır"),
-        new Section("experiences", "İş deneyimi", "position=Pozisyon|company=Şirket|location=Konum|startDate=Başlangıç (AA/YYYY)|endDate=Bitiş|description=Görevler ve Başarılar*"),
-        new Section("educations", "Eğitim", "school=Okul / Kurum|degree=Bölüm / Derece|gpa=Not Ortalaması|startDate=Başlangıç|endDate=Bitiş|note=Notlar (opsiyonel)"),
+        new Section("form", "Kişisel bilgiler", "name=Ad soyad|title=Mesleki unvan|email=E-posta|phone=Telefon|city=Şehir|linkedin=LinkedIn|website=Web sitesi|birthdate=Doğum tarihi|nationality=Uyruk|military=Askerlik durumu|driver=Sürücü belgesi|marital=Medeni durum|hideSensitive=Doğum tarihi, uyruk, askerlik ve medeni durumu çıktıda gösterme?"),
+        new Section("form", "Özet ve beceriler", "summary=Profesyonel özet*|skills=Beceriler*|hobbies=Hobiler*|refRequest=Referanslar talep üzerine paylaşılır?"),
+        new Section("experiences", "İş deneyimi", "position=Pozisyon|company=Şirket|location=Konum|startDate=Başlangıç (AA/YYYY)|endDate=Bitiş (AA/YYYY)|current=Halen burada çalışıyorum?|description=Görevler ve Başarılar*"),
+        new Section("educations", "Eğitim", "school=Okul / Kurum|degree=Bölüm / Derece|gpa=Not Ortalaması|startDate=Başlangıç|endDate=Bitiş|current=Halen devam ediyor?|note=Notlar (opsiyonel)"),
         new Section("certifications", "Sertifikalar", "name=Sertifika Adı|issuer=Veren Kurum|date=Tarih|credential=Belge No / Link"),
         new Section("projects", "Projeler", "name=Proje Adı|role=Rolünüz|link=Link (opsiyonel)|description=Açıklama ve Teknolojiler*"),
         new Section("awards", "Ödüller ve yayınlar", "title=Başlık|issuer=Veren / Yayınlayan|date=Tarih|description=Açıklama (opsiyonel)"),
-        new Section("volunteers", "Gönüllülük", "org=Kurum|role=Rol|startDate=Başlangıç|endDate=Bitiş|description=Açıklama*"),
+        new Section("volunteers", "Gönüllülük", "org=Kurum|role=Rol|startDate=Başlangıç|endDate=Bitiş|current=Halen devam ediyor?|description=Açıklama*"),
         new Section("languages", "Diller", "name=Dil|level=Seviye"),
         new Section("references", "Referanslar", "name=Ad Soyad|title=Ünvan ve Şirket|email=E-posta|phone=Telefon")
     };
@@ -48,6 +49,52 @@ internal static class Model
     }
 
     public static string Value(Data data, string key) { return Convert.ToString(Get(data, key), CultureInfo.InvariantCulture) ?? ""; }
+
+    public static bool IsFlag(string[] field) { return field[1].EndsWith("?"); }
+
+    public static bool Checked(Data data, string key) { return Equals(Get(data, key), true); }
+
+    /// <summary>Fields left out of exports when "hide personal details" is checked; common practice outside Türkiye.</summary>
+    public static readonly string[] SensitiveFields = { "birthdate", "nationality", "military", "marital" };
+
+    /// <summary>Paragraph levels: 2 = name, 1 = section heading, 3 = entry heading, 0 = body text, 4 = bullet list item.</summary>
+    public const int Body = 0, SectionHeading = 1, Title = 2, EntryHeading = 3, ListItem = 4;
+
+    private static readonly string[] BulletMarkers = { "- ", "* ", "• ", "– ", "· " };
+
+    /// <summary>A line that starts with -, *, • or – followed by a space is a bullet; returns its text or null.</summary>
+    public static string BulletText(string line)
+    {
+        string trimmed = line.TrimStart();
+        foreach (string marker in BulletMarkers)
+            if (trimmed.StartsWith(marker, StringComparison.Ordinal))
+            {
+                string text = trimmed.Substring(marker.Length).Trim();
+                return text.Length > 0 ? text : null;
+            }
+        return null;
+    }
+
+    /// <summary>Splits body text into plain paragraphs and bullet list items.</summary>
+    private static IEnumerable<Tuple<string, int>> BodyBlocks(string text)
+    {
+        var plain = new List<string>();
+        foreach (string line in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        {
+            string bullet = BulletText(line);
+            if (bullet == null)
+            {
+                plain.Add(line);
+                continue;
+            }
+            string before = string.Join(Environment.NewLine, plain).Trim();
+            plain.Clear();
+            if (before.Length > 0) yield return Tuple.Create(before, Body);
+            yield return Tuple.Create(bullet, ListItem);
+        }
+        string rest = string.Join(Environment.NewLine, plain).Trim();
+        if (rest.Length > 0) yield return Tuple.Create(rest, Body);
+    }
 
     public static Data NewCv()
     {
@@ -159,8 +206,10 @@ internal static class Model
         string contactLine = JoinValues(" · ", contact);
         if (contactLine.Length > 0) yield return Tuple.Create(contactLine, 0);
 
+        bool hide = Checked(form, "hideSensitive");
         foreach (var field in Sections[0].Fields.Skip(7))
         {
+            if (IsFlag(field) || hide && SensitiveFields.Contains(field[0])) continue;
             string line = Labeled(L.Field(field[1]), Value(form, field[0]));
             if (line.Length > 0) yield return Tuple.Create(line, 0);
         }
@@ -169,9 +218,8 @@ internal static class Model
             string value = Value(form, field[0]).Trim();
             if (value.Length == 0) continue;
             yield return Tuple.Create(L.Field(field[1]), 1);
-            yield return Tuple.Create(value, 0);
+            foreach (var block in BodyBlocks(value)) yield return block;
         }
-        // Levels: 2 = name (title), 1 = section heading, 3 = entry heading, 0 = body text.
         foreach (Section section in Sections.Skip(2))
         {
             var entries = ((List<Data>)cv[section.Key]).Select(row => FormatEntry(section, row))
@@ -181,7 +229,7 @@ internal static class Model
             foreach (var entry in entries)
             {
                 if (entry.Item1.Length > 0) yield return Tuple.Create(entry.Item1, 3);
-                if (entry.Item2.Length > 0) yield return Tuple.Create(entry.Item2, 0);
+                foreach (var block in BodyBlocks(entry.Item2)) yield return block;
             }
         }
         if (Equals(Get(form, "refRequest"), true))
@@ -215,14 +263,14 @@ internal static class Model
                 return Tuple.Create("", JoinValues(" — ", new[] { Value(row, "name"), Labeled(L.T("Seviye", "Level"), Value(row, "level")) }));
             default:
                 return Tuple.Create(Value(row, section.Fields[0][0]).Trim(),
-                    JoinValues(Environment.NewLine, section.Fields.Skip(1).Select(field => Value(row, field[0]))));
+                    JoinValues(Environment.NewLine, section.Fields.Skip(1).Where(field => !IsFlag(field)).Select(field => Value(row, field[0]))));
         }
     }
 
     private static string DateRange(Data row)
     {
         string start = Value(row, "startDate").Trim();
-        string end = Value(row, "endDate").Trim();
+        string end = Checked(row, "current") ? L.T("Halen", "Present") : Value(row, "endDate").Trim();
         if (start.Length > 0 && end.Length > 0) return L.T("Tarih: ", "Date: ") + start + " – " + end;
         return start.Length > 0 ? Labeled(L.T("Başlangıç", "Start date"), start) : Labeled(L.T("Bitiş", "End date"), end);
     }
@@ -241,7 +289,8 @@ internal static class Model
     public static string Plain(Data cv)
     {
         return string.Join(Environment.NewLine, Paragraphs(cv).Select(p =>
-            (p.Item2 == 1 || p.Item2 == 3 ? Environment.NewLine : "") + p.Item1));
+            (p.Item2 == SectionHeading || p.Item2 == EntryHeading ? Environment.NewLine : "") +
+            (p.Item2 == ListItem ? "• " : "") + p.Item1));
     }
 }
 

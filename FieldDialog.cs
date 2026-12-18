@@ -1,15 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Reflection;
+using System.Linq;
 using System.Windows.Forms;
 using Data = System.Collections.Generic.Dictionary<string, object>;
-
-[assembly: AssemblyTitle("Öz Geçmiş Asistanı / CV Assistant")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyInformationalVersion("1.0.1")]
-// csc.exe does not emit this attribute; without it .NET treats the app as legacy and disables accessibility improvements.
-[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 internal sealed class FieldDialog : Form
 {
@@ -44,10 +38,18 @@ internal sealed class FieldDialog : Form
         Shown += delegate
         {
             Control target;
-            if (initialField != null && inputs.TryGetValue(initialField, out target) && target.Focus()) return;
+            if (initialField == null || !inputs.TryGetValue(initialField, out target))
+                target = inputs.Values.OrderBy(control => control.TabIndex).FirstOrDefault();
+            // The dialog's note is read once, together with the field that receives focus first,
+            // instead of being repeated on every field.
+            if (target != null && note != null)
+                target.AccessibleDescription = note + (string.IsNullOrEmpty(target.AccessibleDescription) ? "" : " " + target.AccessibleDescription);
+            if (target != null && target.Focus()) return;
             SelectNextControl(null, true, true, true, true);
         };
     }
+
+    private string note;
 
     private Data initial;
 
@@ -93,10 +95,11 @@ internal sealed class FieldDialog : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    public void Input(string key, string label, string value, bool multiline, bool password = false)
+    /// <param name="hint">Extra help read by screen readers with this field, such as an expected date format.</param>
+    public void Input(string key, string label, string value, bool multiline, bool password = false, string hint = null)
     {
         int row = fields.RowCount++;
-        string description = fields.AccessibleDescription;
+        string description = hint;
         if (multiline)
             description = (description == null ? "" : description + " ") +
                 L.T("Yeni satır için Enter, kaydetmek için Ctrl+Enter.", "Press Enter for a new line and Ctrl+Enter to confirm.");
@@ -120,7 +123,7 @@ internal sealed class FieldDialog : Form
     {
         int row = fields.RowCount++;
         var input = new ComboBox {
-            AccessibleName = label.Replace("&", ""), AccessibleDescription = fields.AccessibleDescription,
+            AccessibleName = label.Replace("&", ""),
             DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, TabIndex = row * 2 + 1
         };
         input.Items.AddRange(options);
@@ -136,13 +139,13 @@ internal sealed class FieldDialog : Form
         var label = new Label { Text = text, AutoSize = true, MaximumSize = new Size(540, 0) };
         fields.Controls.Add(label, 0, row);
         fields.SetColumnSpan(label, 2);
-        fields.AccessibleDescription = text;
+        note = note == null ? text : note + " " + text;
     }
 
-    public void Flag(string key, string label, bool value)
+    public void Flag(string key, string label, bool value, string hint = null)
     {
         int row = fields.RowCount++;
-        var flag = new CheckBox { Text = label, Checked = value, AutoSize = true, TabIndex = row * 2 };
+        var flag = new CheckBox { Text = label, Checked = value, AutoSize = true, TabIndex = row * 2, AccessibleDescription = hint };
         fields.Controls.Add(flag, 0, row);
         fields.SetColumnSpan(flag, 2);
         inputs.Add(key, flag);

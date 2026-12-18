@@ -1,4 +1,4 @@
-#ifndef BuildDir
+﻿#ifndef BuildDir
   #error BuildDir must point to the compiled application.
 #endif
 #ifndef OutputDir
@@ -7,14 +7,26 @@
 #ifndef AppVersion
   #error AppVersion is required.
 #endif
+#ifndef AppDisplayVersion
+  #define AppDisplayVersion AppVersion
+#endif
 
 [Setup]
 AppId={{66E281C0-C678-4AB4-BE45-FCBBD9F45174}
 AppName={cm:AppName}
-AppVersion={#AppVersion}
-VersionInfoDescription=Ozgecmis Asistani Setup
-VersionInfoProductName=Ozgecmis Asistani
+; Shown as the version in Programs and Features (2026.12); file names keep the three-part number.
+AppVersion={#AppDisplayVersion}
+; Programs and Features shows the name without a version, like other publishers' apps, with the publisher next to it.
+UninstallDisplayName={cm:AppName}
 AppPublisher=Selçuk Uçar
+AppCopyright=© 2026 Selçuk Uçar
+AppContact=Selçuk Uçar
+VersionInfoCompany=Selçuk Uçar
+VersionInfoCopyright=© 2026 Selçuk Uçar
+VersionInfoDescription=Öz Geçmiş Asistanı Kurulumu
+VersionInfoProductName=Öz Geçmiş Asistanı
+VersionInfoVersion={#AppVersion}
+VersionInfoProductTextVersion={#AppDisplayVersion}
 AppPublisherURL=https://github.com/selcukucar/cv-companion-pro
 AppSupportURL=https://github.com/selcukucar/cv-companion-pro/issues
 AppUpdatesURL=https://github.com/selcukucar/cv-companion-pro/releases

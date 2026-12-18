@@ -110,6 +110,7 @@ internal static class SummaryDialog
                 if (!working) return;
                 e.Cancel = true;
                 status.Text = L.T("İstek iptal ediliyor…", "Cancelling the request…");
+                Speech.Announce(cancel, status.Text, true);
                 source.Cancel();
             };
             dialog.Shown += async delegate

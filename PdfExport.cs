@@ -46,17 +46,56 @@ internal static class PdfExport
                 baseline = Margin;
             };
 
+            // Bullet items are tagged L > LI > (Lbl, LBody), so screen readers announce a list and its item count.
+            const double BulletIndent = 18;
+            bool inList = false;
             try
             {
                 startPage();
                 foreach (var paragraph in Model.Paragraphs(cv))
                 {
                     int level = paragraph.Item2;
-                    XFont font = fonts[level];
+                    bool item = level == Model.ListItem;
+                    if (inList && !item)
+                    {
+                        structure.End();
+                        inList = false;
+                    }
+                    XFont font = fonts[item ? Model.Body : level];
                     double lineHeight = font.GetHeight() + 2;
-                    double spacing = baseline == Margin ? 0 : level == 1 ? 12 : level == 3 ? 8 : 4;
-                    var lines = Wrap(graphics, paragraph.Item1, font, page.Width.Point - 2 * Margin).ToArray();
+                    double spacing = baseline == Margin ? 0 : level == 1 ? 12 : level == 3 ? 8 : item ? 2 : 4;
+                    double left = item ? Margin + BulletIndent : Margin;
+                    var lines = Wrap(graphics, paragraph.Item1, font, page.Width.Point - Margin - left).ToArray();
                     if (!lines.Any(line => line.Length > 0)) continue;
+
+                    if (item)
+                    {
+                        if (baseline + spacing + lineHeight > page.Height.Point - Margin)
+                        {
+                            startPage();
+                            spacing = 0;
+                        }
+                        baseline += spacing;
+                        if (!inList)
+                        {
+                            structure.BeginElement(PdfBlockLevelElementTag.List);
+                            inList = true;
+                        }
+                        structure.BeginElement(PdfBlockLevelElementTag.ListItem);
+                        structure.BeginElement(PdfBlockLevelElementTag.Label);
+                        graphics.DrawString("•", font, XBrushes.Black, Margin + 4, baseline + lineHeight);
+                        structure.End();
+                        structure.BeginElement(PdfBlockLevelElementTag.ListBody);
+                        foreach (string line in lines)
+                        {
+                            if (baseline + lineHeight > page.Height.Point - Margin) startPage();
+                            baseline += lineHeight;
+                            if (line.Length > 0) graphics.DrawString(line, font, XBrushes.Black, left, baseline);
+                        }
+                        structure.End();
+                        structure.End();
+                        continue;
+                    }
 
                     // Avoid leaving a section or entry heading at the bottom of a page without body text.
                     double minimum = level == 1 || level == 3 ? lines.Length * lineHeight + fonts[0].GetHeight() + 8 : lineHeight;
@@ -89,6 +128,7 @@ internal static class PdfExport
                     }
                     structure.End();
                 }
+                if (inList) structure.End();
             }
             finally { if (graphics != null) graphics.Dispose(); }
 

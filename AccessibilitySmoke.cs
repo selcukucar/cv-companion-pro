@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Windows.Forms;
 using Data = System.Collections.Generic.Dictionary<string, object>;
 
-// Checks the 1.0.1 accessibility and data-safety fixes. Build with: .\Build.ps1 -TestSource AccessibilitySmoke.cs
+// Checks the accessibility, data-safety and 2026.12 features. Build with: .\Build.ps1 -TestSource AccessibilitySmoke.cs
 internal static class ReleaseSmoke
 {
     private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
@@ -26,7 +26,114 @@ internal static class ReleaseSmoke
         CheckOutputs(root);
         CheckSectionCountsAndBackup();
         CheckUnsavedChanges();
-        Console.WriteLine("Accessibility switches, unique access keys, shortcut rules, archive import, entry headings, output language, section counts, library backup and unsaved-change detection passed.");
+        CheckContentFeatures(root);
+        CheckAnnouncements();
+        CheckProductInfo();
+        Console.WriteLine("Accessibility switches, unique access keys, shortcut rules, archive import, entry headings, output language, section counts, library backup, unsaved-change detection, bullets, ongoing and hidden fields, review findings, spoken notifications, dialog notes, guide and product details passed.");
+    }
+
+    private static void CheckContentFeatures(string root)
+    {
+        var cv = SampleCv();
+        var form = (Data)cv["form"];
+        form["birthdate"] = "01.01.1990";
+        form["driver"] = "B";
+        var job = ((List<Data>)cv["experiences"])[0];
+        job["description"] = "Giriş metni.\n- Birinci madde\n* İkinci madde\nSon not.";
+        job["current"] = true;
+        job["endDate"] = "";
+
+        var paragraphs = Model.Paragraphs(cv).ToArray();
+        var items = paragraphs.Where(p => p.Item2 == Model.ListItem).Select(p => p.Item1).ToArray();
+        if (items.Length != 2 || items[0] != "Birinci madde" || items[1] != "İkinci madde") throw new Exception("Bullets not split: " + string.Join("|", items));
+        if (!paragraphs.Any(p => p.Item2 == Model.Body && p.Item1 == "Son not.")) throw new Exception("Text after bullets lost.");
+        string plain;
+        using (L.Use("tr")) plain = Model.Plain(cv);
+        if (!plain.Contains("• Birinci madde") || !plain.Contains("2021 – Halen")) throw new Exception("Plain text bullets or ongoing date: " + plain);
+        using (L.Use("en")) if (!Model.Plain(cv).Contains("2021 – Present")) throw new Exception("English ongoing date.");
+        if (!plain.Contains("01.01.1990")) throw new Exception("Birth date should show by default.");
+        form["hideSensitive"] = true;
+        plain = Model.Plain(cv);
+        if (plain.Contains("01.01.1990") || !plain.Contains("B")) throw new Exception("Hidden personal details still exported.");
+        if (plain.Contains("True") || plain.Contains("False")) throw new Exception("A check box value leaked into the export.");
+
+        string word = Path.Combine(root, "bullets.docx");
+        WordExport.Save(word, cv);
+        using (var zip = new ZipArchive(File.OpenRead(word), ZipArchiveMode.Read))
+        {
+            string document = new StreamReader(zip.GetEntry("word/document.xml").Open()).ReadToEnd();
+            var numbering = zip.GetEntry("word/numbering.xml");
+            string rels = new StreamReader(zip.GetEntry("word/_rels/document.xml.rels").Open()).ReadToEnd();
+            if (numbering == null || !rels.Contains("numbering.xml") || !document.Contains("w:val=\"ListBullet\"")) throw new Exception("Word bullet list.");
+        }
+        string pdf = Path.Combine(root, "bullets.pdf");
+        PdfExport.Save(pdf, cv);
+        string raw = System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(pdf));
+        if (!raw.Contains("/S /L") && !raw.Contains("/S/L")) throw new Exception("PDF list tag missing.");
+
+        // Review: unchecked boxes are empty, unreadable dates and conflicting "ongoing" entries are reported.
+        var review = Model.NewCv();
+        ((Data)review["form"])["name"] = "Test";
+        ((Data)review["form"])["email"] = "a@example.com";
+        ((List<Data>)review["educations"]).Add(new Data { { "school", "" }, { "current", false } });
+        ((List<Data>)review["experiences"]).Add(new Data { { "position", "A" }, { "startDate", "geçen yıl" }, { "endDate", "2024" }, { "current", true } });
+        var findings = CvReview.Findings(review).Select(f => f.ToString()).ToArray();
+        if (!findings.Any(f => f.Contains(L.T("kayıt boş", "entry is empty")))) throw new Exception("Empty entry with an unchecked box not reported.");
+        if (!findings.Any(f => f.Contains("03/2024"))) throw new Exception("Unreadable date not reported.");
+        if (!findings.Any(f => f.Contains(L.T("Halen", "Ongoing")))) throw new Exception("Conflicting ongoing entry not reported.");
+    }
+
+    private static void CheckAnnouncements()
+    {
+        using (var form = new Form { ShowInTaskbar = false, Opacity = 0 })
+        {
+            var button = new Button();
+            form.Controls.Add(button);
+            form.Show();
+            if (!Speech.Announce(button, "Test")) throw new Exception("UI Automation notification was not raised.");
+            Speech.Enabled = false;
+            bool silent = !Speech.Announce(button, "Test");
+            Speech.Enabled = true;
+            if (!silent) throw new Exception("Announcements ignore the setting.");
+            form.Hide();
+        }
+        // A dialog note is read once, with the first field, instead of with every field.
+        using (var dialog = new FieldDialog("Test", "second"))
+        {
+            dialog.Note("Not metni.");
+            dialog.Input("first", "Birinci", "", false);
+            dialog.Input("second", "İkinci", "", false, false, "İpucu.");
+            dialog.Show();
+            Application.DoEvents();
+            var boxes = Descendants(dialog).OfType<TextBox>().ToArray();
+            if (boxes[1].AccessibleDescription != "Not metni. İpucu.") throw new Exception("Note not on the focused field: " + boxes[1].AccessibleDescription);
+            if (!string.IsNullOrEmpty(boxes[0].AccessibleDescription)) throw new Exception("Note repeated on other fields.");
+            dialog.Hide();
+        }
+    }
+
+    private static void CheckProductInfo()
+    {
+        if (AppInfo.DisplayVersion != "2026.12") throw new Exception("Display version is " + AppInfo.DisplayVersion);
+        if (AppInfo.Display(new Version(2026, 12, 1, 0)) != "2026.12.1") throw new Exception("Patch version display.");
+        var company = (AssemblyCompanyAttribute)Attribute.GetCustomAttribute(typeof(AppInfo).Assembly, typeof(AssemblyCompanyAttribute));
+        if (company == null || company.Company != "Selçuk Uçar") throw new Exception("Assembly company.");
+        // Old 1.0.x clients must see the calendar release as newer.
+        if (!(AppInfo.Version > new Version(1, 0, 1, 0))) throw new Exception("Calendar version is not newer than 1.0.1.");
+        foreach (string language in new[] { "tr", "en" })
+            using (L.Use(language))
+            using (var editor = new Editor())
+            {
+                var commands = (List<ShortcutCommand>)typeof(Editor).GetField("commands", Private).GetValue(editor);
+                foreach (string id in new[] { "whereAmI", "duplicateEntry" })
+                    if (!commands.Any(c => c.Id == id)) throw new Exception("Missing command " + id);
+                if (commands.Any(c => c.Menu.Length == 0)) throw new Exception("A command has no menu name.");
+                string guide = HtmlGuide.Render(commands);
+                foreach (string expected in new[] { "Ctrl+Enter", "F5", "Ctrl+D", "2026.12", L.T("Ekran okuyucu bildirimleri", "Screen reader announcements"), L.T("Madde işaretleri", "Bullets") })
+                    if (!guide.Contains(System.Net.WebUtility.HtmlEncode(expected))) throw new Exception(language + " guide lacks " + expected);
+                string about = (string)typeof(Editor).GetMethod("AboutText", Private).Invoke(editor, null);
+                if (!about.Contains("Selçuk Uçar") || !about.Contains("2026.12") || !about.Contains("MIT")) throw new Exception("About text.");
+            }
     }
 
     private static void CheckAccessibilityImprovements()

@@ -11,6 +11,8 @@ internal sealed class ShortcutCommand
     public readonly ToolStripMenuItem Item;
     public readonly Keys Default;
     public string Name { get { return Item.Text.Replace("&", "").TrimEnd('…'); } }
+    /// <summary>The menu that holds the command, such as File.</summary>
+    public string Menu { get { return Item.OwnerItem == null ? "" : Item.OwnerItem.Text.Replace("&", ""); } }
 
     public ShortcutCommand(string id, ToolStripMenuItem item, Keys shortcut)
     {
@@ -173,6 +175,8 @@ internal sealed class ShortcutsDialog : Form
         {
             foreach (var command in commands) Assignments[command.Id] = command.Default;
             Populate(list.SelectedIndex);
+            Speech.Announce(reset, L.T("Varsayılan kısayollar hazırlandı. Uygulamak için Kaydet’i seçin.",
+                "Default shortcuts are ready. Choose Save to apply them."));
         };
         CancelButton = cancel;
         Populate(0);
@@ -182,7 +186,8 @@ internal sealed class ShortcutsDialog : Form
     private string Row(ShortcutCommand command)
     {
         string shortcut = Shortcuts.Format(Assignments[command.Id]);
-        return command.Name + " — " + (shortcut.Length > 0 ? shortcut : L.T("Kısayol yok", "No shortcut"));
+        return command.Name + " — " + (shortcut.Length > 0 ? shortcut : L.T("Kısayol yok", "No shortcut")) +
+            (command.Menu.Length > 0 ? " (" + string.Format(L.T("{0} menüsü", "{0} menu"), command.Menu) + ")" : "");
     }
 
     private int shownIndex = -1;
@@ -220,9 +225,14 @@ internal sealed class ShortcutsDialog : Form
             input.Focus();
             return false;
         }
+        bool changed = Assignments[command.Id] != keys;
         Assignments[command.Id] = keys;
         list.Items[index] = Row(command);
         input.Text = Shortcuts.Format(keys);
+        if (changed)
+            Speech.Announce(input, keys == Keys.None
+                ? string.Format(L.T("{0} komutunun kısayolu kaldırıldı.", "Shortcut removed from {0}."), command.Name)
+                : string.Format(L.T("{0} komutunun kısayolu {1} oldu.", "{0} now uses {1}."), command.Name, Shortcuts.Format(keys)));
         return true;
     }
 }

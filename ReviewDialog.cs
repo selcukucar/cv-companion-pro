@@ -54,6 +54,11 @@ internal sealed class ReviewDialog : Form
         AcceptButton = findings.Enabled ? go : close;
         CancelButton = close;
         findings.DoubleClick += delegate { go.PerformClick(); };
-        Shown += delegate { if (findings.Enabled) findings.Focus(); else notes.Focus(); };
+        Shown += delegate
+        {
+            if (findings.Enabled) findings.Focus(); else notes.Focus();
+            // The result count is spoken right away, after the dialog title and the focused control.
+            Speech.Announce(this, count);
+        };
     }
 }

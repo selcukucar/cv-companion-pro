@@ -1,0 +1,185 @@
+name: Publish Windows release
+# Runs only when started by hand from the Actions tab, on main.
+# The version comes from AppInfo.cs (calendar versioning: 2026.12, then 2026.12.1, 2027.1 ...).
+# It never moves or overwrites an existing tag or release: if the tag exists, it stops.
+on:
+  workflow_dispatch:
+    inputs:
+      delete_old_releases:
+        description: 'After publishing, permanently delete every older desktop-v release and tag (cannot be undone)'
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: publish-desktop
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the version and stop if it was already released
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = [IO.File]::ReadAllText((Join-Path $PWD 'AppInfo.cs'))
+          $match = [regex]::Match($source, 'AssemblyVersion\("(\d+)\.(\d+)\.(\d+)\.0"\)')
+          if (!$match.Success) { throw 'AssemblyVersion in AppInfo.cs must look like 2026.12.0.0.' }
+          $version = '{0}.{1}.{2}' -f $match.Groups[1].Value, $match.Groups[2].Value, $match.Groups[3].Value
+          $display = if ($match.Groups[3].Value -eq '0') { '{0}.{1}' -f $match.Groups[1].Value, $match.Groups[2].Value } else { $version }
+          $tag = "desktop-v$version"
+          if (!(Test-Path -LiteralPath "release-notes/$display.md")) { throw "Missing release-notes/$display.md." }
+
+          # A missing tag is the expected case here, so gh's non-zero exit must not end the step.
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          & gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "Tag $tag already exists. Raise the version in AppInfo.cs instead of replacing a release." }
+          # The newest published desktop release is used for the upgrade test.
+          $previous = & gh release list --repo $env:GITHUB_REPOSITORY --exclude-drafts --limit 100 --json tagName,publishedAt |
+            ConvertFrom-Json | Where-Object { $_.tagName -like 'desktop-v*' } | Sort-Object publishedAt -Descending | Select-Object -First 1
+          $global:LASTEXITCODE = 0
+          "VERSION=$version" >> $env:GITHUB_ENV
+          "DISPLAY_VERSION=$display" >> $env:GITHUB_ENV
+          "TAG=$tag" >> $env:GITHUB_ENV
+          "PREVIOUS_TAG=$(if ($previous) { $previous.tagName } else { '' })" >> $env:GITHUB_ENV
+          Write-Host "Version $display (tag $tag); upgrade test from $(if ($previous) { $previous.tagName } else { 'nothing' })."
+      - name: Run smoke tests
+        shell: pwsh
+        run: .\Test.ps1
+      - name: Build Windows packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $compiler = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (!$compiler) {
+            $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          }
+          if (!(Test-Path -LiteralPath $compiler)) { throw 'Inno Setup compiler not found.' }
+          # Inno Setup 6 produces an x86 installer by default.
+          $installer = Join-Path $PWD 'installer.iss'
+          $content = [IO.File]::ReadAllText($installer) -replace '(?m)^SetupArchitecture=x86\r?\n', ''
+          [IO.File]::WriteAllText($installer, $content, [Text.UTF8Encoding]::new($true))
+          .\Package.ps1 -InnoCompiler $compiler -OutputDirectory .\dist
+          $names = "OzgecmisAsistani-$env:VERSION-setup.exe", "OzgecmisAsistani-$env:VERSION-portable.zip"
+          foreach ($name in $names) {
+            if (!(Test-Path -LiteralPath (Join-Path 'dist' $name))) { throw "Missing $name." }
+          }
+          $checksums = foreach ($name in $names) {
+            $file = Join-Path 'dist' $name
+            "$((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant())  $name"
+          }
+          [IO.File]::WriteAllLines((Join-Path $PWD "dist\OzgecmisAsistani-$env:VERSION-SHA256.txt"), [string[]]$checksums, [Text.Encoding]::ASCII)
+      - name: Verify installation, upgrade and the Programs and Features entry
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'cv-assistant-install-test'
+          $install = Join-Path $root 'Installed'
+          $profile = Join-Path $env:LOCALAPPDATA 'OzgecmisAsistaniDesktop'
+          $library = Join-Path $profile 'taslaklar.json'
+          $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{66E281C0-C678-4AB4-BE45-FCBBD9F45174}_is1'
+          # Written with character codes so the check does not depend on how this file is decoded.
+          $publisher = "Sel$([char]0xE7)uk U$([char]0xE7)ar"
+          New-Item -ItemType Directory -Path $root -Force | Out-Null
+          if (Test-Path -LiteralPath $profile) { throw 'Expected a clean test profile.' }
+          $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $PWD "dist\OzgecmisAsistani-$env:VERSION-portable.zip"))
+          try {
+            if ($zip.Entries | Where-Object FullName -match '(?i)(^|[/\\])(Data|taslaklar[^/\\]*\.json(\.bak)?|ai-keys\.dat)([/\\]|$)') {
+              throw 'The portable package contains user data.'
+            }
+          } finally { $zip.Dispose() }
+          function Invoke-Setup($exe) {
+            $log = Join-Path $root 'installer.log'
+            Write-Host "Installing $(Split-Path -Leaf $exe)"
+            $run = Start-Process -FilePath $exe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$log`"","/DIR=`"$install`"") -WindowStyle Hidden -Wait -PassThru
+            if ($run.ExitCode -ne 0) {
+              if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 35 }
+              throw "Setup failed with exit code $($run.ExitCode)."
+            }
+          }
+          $sample = '{"active":0,"drafts":[{"name":"Synthetic test","data":{"form":{"name":"Test Person","title":"Test title"}}}]}'
+          $setup = (Resolve-Path -LiteralPath "dist\OzgecmisAsistani-$env:VERSION-setup.exe").Path
+          if ($env:PREVIOUS_TAG) {
+            gh release download $env:PREVIOUS_TAG --repo $env:GITHUB_REPOSITORY --dir $root --pattern '*-setup.exe'
+            if ($LASTEXITCODE -ne 0) { throw 'Previous release download failed.' }
+            Invoke-Setup (Get-ChildItem -LiteralPath $root -Filter '*-setup.exe' | Select-Object -First 1).FullName
+            New-Item -ItemType Directory -Path $profile -Force | Out-Null
+            [IO.File]::WriteAllText($library, $sample)
+            Invoke-Setup $setup
+            if (!(Test-Path -LiteralPath $library) -or [IO.File]::ReadAllText($library) -ne $sample) {
+              throw 'Upgrade did not preserve the original draft.'
+            }
+          } else {
+            Invoke-Setup $setup
+            New-Item -ItemType Directory -Path $profile -Force | Out-Null
+            [IO.File]::WriteAllText($library, $sample)
+          }
+          $installedVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $install 'OzgecmisAsistani.exe')).Version.ToString(3)
+          if ($installedVersion -ne $env:VERSION) { throw "Installed version is $installedVersion, expected $env:VERSION." }
+          $config = [IO.File]::ReadAllText((Join-Path $install 'OzgecmisAsistani.exe.config'))
+          if ($config -notmatch 'UseLegacyAccessibilityFeatures\.5=false') { throw 'Installed config lacks the accessibility switches.' }
+
+          # Programs and Features: the app name without a version, the publisher and the calendar version.
+          $entry = Get-ItemProperty -LiteralPath $uninstallKey
+          Write-Host "Programs and Features: $($entry.DisplayName) | $($entry.Publisher) | $($entry.DisplayVersion)"
+          if ($entry.Publisher -ne $publisher) { throw "Publisher is '$($entry.Publisher)', expected '$publisher'." }
+          if ($entry.DisplayVersion -ne $env:DISPLAY_VERSION) { throw "DisplayVersion is '$($entry.DisplayVersion)', expected '$env:DISPLAY_VERSION'." }
+          if ($entry.DisplayName -match '\d') { throw "DisplayName '$($entry.DisplayName)' should not contain a version." }
+          $file = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $install 'OzgecmisAsistani.exe'))
+          if ($file.CompanyName -ne $publisher -or $file.LegalCopyright -notmatch [regex]::Escape($publisher)) {
+            throw "The program file lists '$($file.CompanyName)' / '$($file.LegalCopyright)' instead of the publisher."
+          }
+
+          $uninstaller = Get-ChildItem -LiteralPath $install -Filter 'unins*.exe' | Select-Object -First 1
+          $run = Start-Process -FilePath $uninstaller.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -WindowStyle Hidden -Wait -PassThru
+          if ($run.ExitCode -ne 0 -or !(Test-Path -LiteralPath $library)) { throw 'Uninstall did not preserve local drafts.' }
+          if (Test-Path -LiteralPath $uninstallKey) { throw 'Uninstall left the Programs and Features entry behind.' }
+          Invoke-Setup $setup
+          if (Test-Path -LiteralPath $library) { throw 'Fresh reinstall would still open the old draft.' }
+          $archived = Get-ChildItem -LiteralPath $profile -Filter 'taslaklar-onceki-*.json'
+          if (@($archived).Count -ne 1 -or [IO.File]::ReadAllText($archived.FullName) -ne $sample) {
+            throw 'Fresh reinstall did not safely archive the draft.'
+          }
+      - name: Create the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assets = @(Get-ChildItem -LiteralPath dist -File | Select-Object -ExpandProperty FullName)
+          $title = "$([char]0x00D6)z Ge$([char]0x00E7)mi$([char]0x015F) Asistan$([char]0x0131) $env:DISPLAY_VERSION"
+          # Creates the tag at the tested commit. Fails instead of overwriting if the tag appeared meanwhile.
+          & gh release create $env:TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA `
+            --title $title --notes-file "release-notes/$env:DISPLAY_VERSION.md" --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }
+      - name: Delete older releases and tags
+        if: ${{ inputs.delete_old_releases }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json tagName | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "The new release $env:TAG is not visible; nothing was deleted." }
+          $releases = & gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName | ConvertFrom-Json
+          foreach ($release in $releases | Where-Object { $_.tagName -like 'desktop-v*' -and $_.tagName -ne $env:TAG }) {
+            Write-Host "Deleting release and tag $($release.tagName)"
+            & gh release delete $release.tagName --repo $env:GITHUB_REPOSITORY --cleanup-tag --yes
+            if ($LASTEXITCODE -ne 0) { throw "Could not delete $($release.tagName)." }
+          }
+          # Tags left without a release.
+          $refs = & gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/desktop-v" | ConvertFrom-Json
+          foreach ($ref in $refs | Where-Object { $_.ref -ne "refs/tags/$env:TAG" }) {
+            Write-Host "Deleting tag $($ref.ref)"
+            & gh api -X DELETE "repos/$env:GITHUB_REPOSITORY/git/$($ref.ref)" --silent
+            if ($LASTEXITCODE -ne 0) { throw "Could not delete $($ref.ref)." }
+          }

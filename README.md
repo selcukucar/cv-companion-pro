@@ -1,5 +1,7 @@
 # Öz Geçmiş Asistanı · CV Assistant
 
+Ekran okuyucu kullanıcıları için erişilebilir öz geçmiş hazırlama programı. Geliştirici: Selçuk Uçar. Güncel sürüm: 2026.12.
+
 [Windows sürümünü indir](https://github.com/selcukucar/cv-companion-pro/releases/latest) · [Electron arşivi](https://github.com/selcukucar/cv-companion-pro/tree/archive/electron-v4)
 
 Windows 10 ve 11 ana hedeflerdir. 32 ve 64 bit Windows için AnyCPU olarak derlenir. Çalıştırmak için .NET Framework 4.8 veya üzeri gerekir. Windows 10 22H2 ve Windows 11 bu gereksinimi kutudan karşılar. Kurulum paketi gereken sürüm eksikse Microsoft indirme sayfasını açmayı teklif eder. Portable ZIP içinde de aynı sayfanın bağlantısı var.
@@ -14,6 +16,8 @@ Türkçe ve İngilizce arayüz ve çıktı başlıkları desteklenir. Arayüz di
 
 ## Klavye ile kullanım
 
+- Kaydetme, kayıt ekleme, dışa aktarma, arama ve denetim sonuçları ekran okuyucuya doğrudan söylenir (UI Automation bildirimleri). Soru soran pencereler açıldıkları anda okunur. Ayarlar’daki Otomatik durum duyuruları kutusu bunu kapatır.
+- F5 (Neredeyim?) etkin taslağı, bölümü, seçili kaydı ve çıktı dilini söyler.
 - F1 çevrimdışı HTML kullanım kılavuzunu varsayılan tarayıcıda açar. İçindekiler bağlantılarıyla veya ekran okuyucunuzun başlık gezinmesiyle konu seçebilirsiniz.
 - Yardım → Klavye kısayolları bölümünden komutların etkin tuşlarını görün, değiştirin veya varsayılana döndürün.
 - Ctrl+Virgül ile yazı boyutu ve durum duyurusu ayarlarını açın. Ayarlar kullanıcı profilinde taslaklardan ayrı saklanır. Renkler Windows’un sistem ayarlarını izler.
@@ -26,15 +30,17 @@ Türkçe ve İngilizce arayüz ve çıktı başlıkları desteklenir. Arayüz di
 - F9, ilan metnindeki terimleri etkin CV ile çevrimdışı karşılaştırır. İlan kaydedilmez. Sonuçlar sözcük eşleşmelerini gösterir.
 - Ctrl+N yeni taslak oluşturur. Etkin taslak açılır kutusuyla taslak değiştirin.
 - Ctrl+Shift+N etkin taslağın düzenlenebilir bir kopyasını oluşturur.
+- Ctrl+D seçili kaydın kopyasını hemen altına ekler.
 - Ctrl+Z, bu oturumda etkin taslaktan son silinen kaydı geri getirir.
 - F6 son işlem durumunu açar.
 - Dosya → Etkin taslağı sil, onay aldıktan sonra taslağı kaldırır.
 - Ctrl+O bir JSON yedeğini (eski Electron yedekleri dahil) ayrı bir taslak olarak açar. Yeniden kurulumda arşivlenen taslaklar-onceki-*.json dosyasındaki tüm taslaklar da bu komutla geri getirilir.
 - Ctrl+S düz metin çıktısı ve Ctrl+Shift+S JSON yedeği oluşturur.
 - Ctrl+Shift+W Word belgesi (.docx) oluşturur. Bölümler Başlık 1, iş ve eğitim gibi kayıtlar Başlık 2 olarak Word gezinti bölmesinde görünür.
-- Ctrl+Shift+P, seçilebilir metin, yer imleri ve başlık etiketleri içeren A4 PDF oluşturur. PDF doğrudan uygulama tarafından üretilir.
+- Ctrl+Shift+P, seçilebilir metin, yer imleri, başlık ve liste etiketleri içeren A4 PDF oluşturur. PDF doğrudan uygulama tarafından üretilir.
 
 Kurulu sürümde taslaklar `%LOCALAPPDATA%\OzgecmisAsistaniDesktop\taslaklar.json` içinde saklanır. Her kayıtta önceki sürüm `taslaklar.json.bak` olarak tutulur; dosya bozulursa program açılışta yedeği geri yüklemeyi önerir. Yedeklerde kişisel bilgiler bulunabilir. Eski yedekten gelen fotoğraf JSON içinde korunur.
+ alanlarında satırı `- ` ile başlatmak Word ve PDF’te gerçek madde işaretli liste oluşturur. İş, eğitim ve gönüllülük kayıtlarındaki Halen devam ediyor kutusu bitiş tarihi yerine Halen yazdırır. Kişisel bilgilerdeki bir kutu doğum tarihi, uyruk, askerlik ve medeni durumu çıktıdan çıkarır.
 
 PDF içe aktarma, fotoğraf düzenleme ve ATS analizi bu önizlemenin kapsamı dışındadır.
 
@@ -46,7 +52,10 @@ Sağlayıcınızın kullanım ve veri işleme koşulları uygulanır. [Gemini AP
 
 ## Geri bildirim ve güncelleme
 
-Yardım → Geri bildirim, ad, soyad ve sorun veya öneri alanlarını açar. E-posta taslağı aç düğmesi, info@selcukucar.com adresine bir taslak hazırlar. Mesajı e-posta uygulamanızda gönderirsiniz. Yardım → Güncellemeleri denetle, desktop-v ile başlayan sürümleri arar. Yayımlanmış paketin SHA-256 özeti GitHub verisinde varsa paketi seçtiğiniz konuma indirebilir. Kurulum EXE’sini kendiniz açın. Portable sürümü güncellerken uygulamayı kapatıp ZIP’i aynı klasöre çıkarın ve Data klasörünü saklayın.
+Yardım → Geri bildirim, ad, soyad ve sorun veya öneri alanlarını açar. E-posta taslağı aç düğmesi, info@selcukucar.com adresine bir taslak hazırlar. Mesajı e-posta uygulamanızda gönderirsiniz. Yardım → Güncellemeleri denetle, desktop-v ile başlayan sürümleri arar. Yayımlanmış paketin SHA-256 özeti GitHub verisinde varsa paketi seçtiğiniz konuma indirebilir. Kurulu sürümde indirme bitince kurulum doğrudan başlatılabilir. Portable sürümü güncellerken uygulamayı kapatıp ZIP’i aynı klasöre çıkarın ve Data klasörünü saklayın.
+
+## Sürüm numaraları ve yayın
+ yıl ve ay ile numaralanır: 2026.12 Aralık 2026 sürümüdür, aynı aydaki düzeltmeler 2026.12.1 gibi numaralanır. Etiketler `desktop-v2026.12.0` biçimindedir. Yeni sürüm için `AppInfo.cs` içindeki `AssemblyVersion` değerini artırın, `release-notes/<sürüm>.md` dosyasını ekleyin ve Actions sekmesinde **Publish Windows release** iş akışını ana dalda çalıştırın. Denetim Masası’nda program yayıncı Selçuk Uçar ile görünür. Simge `tools/MakeIcon.cs` ile üretilir.
 
 ## Kaynak koddan derleme
 

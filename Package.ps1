@@ -10,9 +10,17 @@ $stage = Join-Path $PSScriptRoot ('release-stage-' + [Guid]::NewGuid().ToString(
 $build = Join-Path $stage 'app'
 $portable = Join-Path $stage 'portable'
 & (Join-Path $PSScriptRoot 'Build.ps1') -OutputDirectory $build
-$version = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $build 'OzgecmisAsistani.exe')).Version.ToString(3)
+$assemblyVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $build 'OzgecmisAsistani.exe')).Version
+# File names keep three parts (2026.12.0) for the update checker; people see 2026.12.
+$version = $assemblyVersion.ToString(3)
+$displayVersion = if ($assemblyVersion.Build -gt 0) { $version } else { $assemblyVersion.ToString(2) }
 
-& $InnoCompiler "/DBuildDir=$build" "/DOutputDir=$outputFolder" "/DAppVersion=$version" (Join-Path $PSScriptRoot 'installer.iss')
+# Inno Setup reads a script without a byte order mark in the system code page, which would garble "Selçuk Uçar".
+$installer = Join-Path $PSScriptRoot 'installer.iss'
+$bytes = [IO.File]::ReadAllBytes($installer)
+if (!($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) { throw 'installer.iss must be saved as UTF-8 with a byte order mark.' }
+
+& $InnoCompiler "/DBuildDir=$build" "/DOutputDir=$outputFolder" "/DAppVersion=$version" "/DAppDisplayVersion=$displayVersion" $installer
 if ($LASTEXITCODE -ne 0) { throw "Kurulum paketi derlenemedi ($LASTEXITCODE)." }
 
 New-Item -ItemType Directory -Path $portable -Force | Out-Null

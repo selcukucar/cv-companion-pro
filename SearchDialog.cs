@@ -69,10 +69,17 @@ internal sealed class SearchDialog : Form
         {
             if (!RefreshResults(cv, 0))
             {
-                MessageBox.Show(this, count.Text, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                // No results: say so and keep the focus in the search box, without a box to dismiss.
                 query.Focus();
+                query.SelectAll();
+                if (!Speech.Announce(query, count.Text, true))
+                    MessageBox.Show(this, count.Text, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
-            else matches.Focus();
+            else
+            {
+                matches.Focus();
+                Speech.Announce(matches, count.Text);
+            }
         };
         Shown += delegate
         {
@@ -89,6 +96,7 @@ internal sealed class SearchDialog : Form
         for (int i = 0; i < shown; i++) matches.Items.Add(results[i]);
         count.Text = results.Length > VisibleLimit ?
             string.Format(L.T("{0} sonuçtan ilk {1} tanesi gösteriliyor.", "Showing the first {1} of {0} results."), results.Length, shown) :
+            results.Length == 0 ? L.T("Sonuç bulunamadı.", "No results found.") :
             string.Format(L.T("{0} sonuç", results.Length == 1 ? "{0} result" : "{0} results"), results.Length);
         matches.AccessibleDescription = count.Text + L.T(" Ok tuşlarıyla seçin, Enter ile alana gidin.",
             " Use the arrow keys to select a result. Press Enter to go to its field.");
