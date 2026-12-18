@@ -35,7 +35,7 @@ internal static class ReleaseUpdates
     private static HttpClient NewClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(40), MaxResponseContentBufferSize = 40 * 1024 * 1024 };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("OzgecmisAsistani/0.12");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("OzgecmisAsistani/" + typeof(ReleaseUpdates).Assembly.GetName().Version.ToString(3));
         return client;
     }
 

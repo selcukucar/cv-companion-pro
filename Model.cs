@@ -69,23 +69,50 @@ internal static class Model
         return Json.DeserializeObject(File.ReadAllText(path));
     }
 
-    public static void Write(string path, object value) { AtomicWrite(path, Json.Serialize(value)); }
+    public static void Write(string path, object value, string backup = null)
+    {
+        string content = Json.Serialize(value);
+        AtomicWrite(path, temporary => File.WriteAllText(temporary, content, new UTF8Encoding(false)), backup);
+    }
 
     public static void AtomicWrite(string path, string content)
     {
         AtomicWrite(path, temporary => File.WriteAllText(temporary, content, new UTF8Encoding(false)));
     }
 
-    public static void AtomicWrite(string path, Action<string> write)
+    /// <param name="backup">When given, the previous file is kept at this path.</param>
+    public static void AtomicWrite(string path, Action<string> write, string backup = null)
     {
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             write(temporary);
-            if (File.Exists(path)) File.Replace(temporary, path, null);
+            if (File.Exists(path)) File.Replace(temporary, path, backup);
             else File.Move(temporary, path);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    /// <summary>True for a draft library (taslaklar.json or an archived taslaklar-onceki-*.json).</summary>
+    public static bool IsLibrary(object value) { return Get(value as Data, "drafts") is object[]; }
+
+    public static List<Data> ReadDrafts(object value, out int active)
+    {
+        var library = value as Data;
+        var saved = Get(library, "drafts") as object[];
+        if (saved == null || saved.Length == 0) throw new InvalidDataException(L.T("Taslak listesi bulunamadı.", "The draft list could not be found."));
+        var loaded = new List<Data>();
+        foreach (object entry in saved)
+        {
+            var item = entry as Data;
+            if (item == null) throw new InvalidDataException(L.T("Taslak listesi geçersiz.", "The draft list is invalid."));
+            var draft = new Data { { "name", Value(item, "name") }, { "data", Normalize(Get(item, "data")) } };
+            string language = Value(item, "outputLanguage");
+            if (language == "tr" || language == "en") draft["outputLanguage"] = language;
+            loaded.Add(draft);
+        }
+        active = Math.Max(0, Math.Min(loaded.Count - 1, Convert.ToInt32(Get(library, "active"), CultureInfo.InvariantCulture)));
+        return loaded;
     }
 
     public static Data Normalize(object value)
@@ -144,45 +171,51 @@ internal static class Model
             yield return Tuple.Create(L.Field(field[1]), 1);
             yield return Tuple.Create(value, 0);
         }
+        // Levels: 2 = name (title), 1 = section heading, 3 = entry heading, 0 = body text.
         foreach (Section section in Sections.Skip(2))
         {
-            var rows = ((List<Data>)cv[section.Key]).Select(row => FormatEntry(section, row))
-                .Where(row => row.Length > 0).ToArray();
-            if (rows.Length == 0) continue;
+            var entries = ((List<Data>)cv[section.Key]).Select(row => FormatEntry(section, row))
+                .Where(entry => entry.Item1.Length > 0 || entry.Item2.Length > 0).ToArray();
+            if (entries.Length == 0) continue;
             yield return Tuple.Create(section.Name, 1);
-            foreach (var row in rows)
-                yield return Tuple.Create(row, 0);
+            foreach (var entry in entries)
+            {
+                if (entry.Item1.Length > 0) yield return Tuple.Create(entry.Item1, 3);
+                if (entry.Item2.Length > 0) yield return Tuple.Create(entry.Item2, 0);
+            }
         }
         if (Equals(Get(form, "refRequest"), true))
             yield return Tuple.Create(L.T("Referanslar talep üzerine paylaşılır.", "References are available on request."), 0);
     }
 
-    private static string FormatEntry(Section section, Data row)
+    /// <summary>Returns the entry heading (empty for one-line entries) and its body text.</summary>
+    private static Tuple<string, string> FormatEntry(Section section, Data row)
     {
         switch (section.Key)
         {
             case "experiences":
-                return JoinValues(Environment.NewLine, new[] {
+                return Tuple.Create(
                     JoinValues(" — ", new[] { Value(row, "position"), Value(row, "company") }),
-                    JoinValues(" · ", new[] { DateRange(row), Labeled(L.T("Konum", "Location"), Value(row, "location")) }),
-                    Value(row, "description")
-                });
+                    JoinValues(Environment.NewLine, new[] {
+                        JoinValues(" · ", new[] { DateRange(row), Labeled(L.T("Konum", "Location"), Value(row, "location")) }),
+                        Value(row, "description")
+                    }));
             case "educations":
-                return JoinValues(Environment.NewLine, new[] {
+                return Tuple.Create(
                     JoinValues(" — ", new[] { Value(row, "school"), Value(row, "degree") }),
-                    JoinValues(" · ", new[] { DateRange(row), Labeled(L.T("Not ortalaması", "Grade point average"), Value(row, "gpa")) }),
-                    Value(row, "note")
-                });
+                    JoinValues(Environment.NewLine, new[] {
+                        JoinValues(" · ", new[] { DateRange(row), Labeled(L.T("Not ortalaması", "Grade point average"), Value(row, "gpa")) }),
+                        Value(row, "note")
+                    }));
             case "volunteers":
-                return JoinValues(Environment.NewLine, new[] {
+                return Tuple.Create(
                     JoinValues(" — ", new[] { Value(row, "org"), Value(row, "role") }),
-                    DateRange(row),
-                    Value(row, "description")
-                });
+                    JoinValues(Environment.NewLine, new[] { DateRange(row), Value(row, "description") }));
             case "languages":
-                return JoinValues(" — ", new[] { Value(row, "name"), Labeled(L.T("Seviye", "Level"), Value(row, "level")) });
+                return Tuple.Create("", JoinValues(" — ", new[] { Value(row, "name"), Labeled(L.T("Seviye", "Level"), Value(row, "level")) }));
             default:
-                return JoinValues(Environment.NewLine, section.Fields.Select(field => Value(row, field[0])));
+                return Tuple.Create(Value(row, section.Fields[0][0]).Trim(),
+                    JoinValues(Environment.NewLine, section.Fields.Skip(1).Select(field => Value(row, field[0]))));
         }
     }
 
@@ -208,7 +241,7 @@ internal static class Model
     public static string Plain(Data cv)
     {
         return string.Join(Environment.NewLine, Paragraphs(cv).Select(p =>
-            (p.Item2 == 1 ? Environment.NewLine : "") + p.Item1));
+            (p.Item2 == 1 || p.Item2 == 3 ? Environment.NewLine : "") + p.Item1));
     }
 }
 

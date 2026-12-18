@@ -8,14 +8,15 @@ using Data = System.Collections.Generic.Dictionary<string, object>;
 
 internal static class SummaryDialog
 {
-    public static string Suggest(Form owner, Data cv, string keysPath)
+    public static string Suggest(Form owner, Data cv, string keysPath, string outputLanguage)
     {
         string title = L.T("Yapay zekâ ile özet öner", "Suggest summary with AI");
         ApiKeys keys;
         try { keys = ApiKeys.Load(keysPath); }
         catch (Exception)
         {
-            MessageBox.Show(owner, L.T("Kayıtlı API anahtarları açılamadı.", "The saved API keys could not be opened."),
+            MessageBox.Show(owner, L.T("Kayıtlı API anahtarları açılamadı. Ayarlar → Yapay zekâ sağlayıcıları bölümünden anahtarları sıfırlayıp yeniden girebilirsiniz.",
+                "The saved API keys could not be opened. You can reset and re-enter them under Settings → AI providers."),
                 title, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return null;
         }
@@ -28,7 +29,7 @@ internal static class SummaryDialog
             return null;
         }
 
-        string provider, text;
+        string provider = null, text = null;
         using (var dialog = new FieldDialog(title, providers.Length > 1 ? "provider" : "notes", L.T("&Gönder", "&Send")) { Font = owner.Font })
         {
             dialog.Note(L.T(
@@ -36,21 +37,24 @@ internal static class SummaryDialog
                 "The selected provider receives the text below and instructions to draft a summary. Review the text and remove personal information. API usage may incur charges."));
             dialog.Choice("provider", L.T("&Sağlayıcı", "&Provider"), providers);
             dialog.Input("notes", L.T("Gönderilecek &metin", "&Text to send"), AiSummary.DraftInput(cv), true);
-            if (dialog.ShowDialog(owner) != DialogResult.OK) return null;
-            var values = new Data();
-            dialog.CopyTo(values);
-            text = Model.Value(values, "notes").Trim();
-            provider = Model.Value(values, "provider");
-        }
-        if (text.Length == 0 || text.Length > 6000)
-        {
-            MessageBox.Show(owner, L.T("En fazla 6.000 karakterlik bir metin girin.", "Enter text up to 6,000 characters."),
-                title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return null;
+            // Keep the dialog (and the user's edits) open until the text is valid.
+            while (true)
+            {
+                if (dialog.ShowDialog(owner) != DialogResult.OK) return null;
+                var values = new Data();
+                dialog.CopyTo(values);
+                text = Model.Value(values, "notes").Trim();
+                provider = Model.Value(values, "provider");
+                if (text.Length > 0 && text.Length <= 6000) break;
+                MessageBox.Show(owner, string.Format(L.T("1 ile 6.000 karakter arasında bir metin girin. Şu anki uzunluk: {0}.",
+                    "Enter between 1 and 6,000 characters. Current length: {0}."), text.Length),
+                    title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
         }
 
         string summary;
-        try { summary = WaitForResult(owner, title, cancel => AiSummary.Generate(provider, text, keys.Get(provider), cancel), provider); }
+        string chosen = provider, input = text;
+        try { summary = WaitForResult(owner, title, cancel => AiSummary.Generate(chosen, input, keys.Get(chosen), outputLanguage, cancel), provider); }
         catch (Exception error)
         {
             string message = error is HttpRequestException ?

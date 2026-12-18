@@ -26,10 +26,13 @@ internal static class PdfExport
             var fonts = new[] {
                 new XFont("Arial", 11, XFontStyleEx.Regular, fontOptions),
                 new XFont("Arial", 14, XFontStyleEx.Bold, fontOptions),
-                new XFont("Arial", 21, XFontStyleEx.Bold, fontOptions)
+                new XFont("Arial", 21, XFontStyleEx.Bold, fontOptions),
+                new XFont("Arial", 12, XFontStyleEx.Bold, fontOptions)
             };
             var structure = accessibility.StructureBuilder;
+            // Bookmarks nest as name → section → entry.
             var outlines = document.Outlines;
+            PdfOutlineCollection entryOutlines = null;
             PdfPage page = null;
             XGraphics graphics = null;
             double baseline = 0;
@@ -51,12 +54,12 @@ internal static class PdfExport
                     int level = paragraph.Item2;
                     XFont font = fonts[level];
                     double lineHeight = font.GetHeight() + 2;
-                    double spacing = baseline == Margin ? 0 : level == 1 ? 12 : 4;
+                    double spacing = baseline == Margin ? 0 : level == 1 ? 12 : level == 3 ? 8 : 4;
                     var lines = Wrap(graphics, paragraph.Item1, font, page.Width.Point - 2 * Margin).ToArray();
                     if (!lines.Any(line => line.Length > 0)) continue;
 
-                    // Avoid leaving a section heading at the bottom of a page without body text.
-                    double minimum = level == 1 ? lines.Length * lineHeight + fonts[0].GetHeight() + 8 : lineHeight;
+                    // Avoid leaving a section or entry heading at the bottom of a page without body text.
+                    double minimum = level == 1 || level == 3 ? lines.Length * lineHeight + fonts[0].GetHeight() + 8 : lineHeight;
                     if (baseline + spacing + minimum > page.Height.Point - Margin)
                     {
                         startPage();
@@ -66,14 +69,17 @@ internal static class PdfExport
 
                     if (level > 0)
                     {
-                        var bookmark = outlines.Add(Clean(paragraph.Item1), page, level == 2);
+                        var parent = level == 3 && entryOutlines != null ? entryOutlines : outlines;
+                        var bookmark = parent.Add(Clean(paragraph.Item1), page, level == 2);
                         bookmark.PageDestinationType = PdfPageDestinationType.FitH;
                         bookmark.Top = page.Height.Point - baseline;
                         if (level == 2) outlines = bookmark.Outlines;
+                        if (level == 1) entryOutlines = bookmark.Outlines;
                     }
 
                     var tag = level == 2 ? PdfBlockLevelElementTag.Heading1 :
-                        level == 1 ? PdfBlockLevelElementTag.Heading2 : PdfBlockLevelElementTag.Paragraph;
+                        level == 1 ? PdfBlockLevelElementTag.Heading2 :
+                        level == 3 ? PdfBlockLevelElementTag.Heading3 : PdfBlockLevelElementTag.Paragraph;
                     structure.BeginElement(tag);
                     foreach (string line in lines)
                     {

@@ -47,7 +47,7 @@ internal sealed class PreferencesDialog : Form
     private readonly ComboBox language = new ComboBox {
         DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = L.T("Uygulama dili", "App language"), Dock = DockStyle.Fill
     };
-    private readonly CheckBox announce = new CheckBox { Text = L.T("Otomatik durum &duyuruları", "Automatic status &announcements"), AutoSize = true };
+    private readonly CheckBox announce = new CheckBox { Text = L.T("Otomatik durum d&uyuruları", "Automatic status &announcements"), AutoSize = true };
 
     public PreferencesDialog(Preferences preferences, string keysPath)
     {

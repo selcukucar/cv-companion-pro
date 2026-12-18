@@ -97,6 +97,8 @@ $config = @"
 <configuration>
   <startup><supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.8"/></startup>
   <runtime>
+    <!-- csc.exe derlemelerinde WinForms erişilebilirlik iyileştirmeleri varsayılan olarak kapalıdır. -->
+    <AppContextSwitchOverrides value="Switch.UseLegacyAccessibilityFeatures=false;Switch.UseLegacyAccessibilityFeatures.2=false;Switch.UseLegacyAccessibilityFeatures.3=false;Switch.UseLegacyAccessibilityFeatures.4=false;Switch.UseLegacyAccessibilityFeatures.5=false"/>
     <assemblyBinding xmlns="urn:schemas-microsoft-com:asm.v1">
 $($redirects -join [Environment]::NewLine)
     </assemblyBinding>

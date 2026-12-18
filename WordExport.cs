@@ -24,10 +24,32 @@ internal static class WordExport
                     Type(x, "Default", "Extension", "rels", "application/vnd.openxmlformats-package.relationships+xml");
                     Type(x, "Override", "PartName", "/word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml");
                     Type(x, "Override", "PartName", "/word/styles.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml");
+                    Type(x, "Override", "PartName", "/docProps/core.xml", "application/vnd.openxmlformats-package.core-properties+xml");
                     x.WriteEndElement();
                 });
-                Relationship(package, "_rels/.rels", "officeDocument", "word/document.xml");
-                Relationship(package, "word/_rels/document.xml.rels", "styles", "styles.xml");
+                Relationship(package, "_rels/.rels",
+                    Relationships + "officeDocument", "word/document.xml",
+                    "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties", "docProps/core.xml");
+                Relationship(package, "word/_rels/document.xml.rels", Relationships + "styles", "styles.xml");
+                // Document title and language: read by screen readers and checked by Word's accessibility checker.
+                Part(package, "docProps/core.xml", x =>
+                {
+                    const string Dc = "http://purl.org/dc/elements/1.1/";
+                    const string Terms = "http://purl.org/dc/terms/";
+                    x.WriteStartElement("cp", "coreProperties", "http://schemas.openxmlformats.org/package/2006/metadata/core-properties");
+                    x.WriteAttributeString("xmlns", "dc", null, Dc);
+                    x.WriteAttributeString("xmlns", "dcterms", null, Terms);
+                    x.WriteAttributeString("xmlns", "xsi", null, "http://www.w3.org/2001/XMLSchema-instance");
+                    x.WriteElementString("dc", "title", Dc, XmlText(Model.Name(cv)));
+                    if (Model.Value((Data)cv["form"], "name").Trim().Length > 0)
+                        x.WriteElementString("dc", "creator", Dc, XmlText(Model.Name(cv)));
+                    x.WriteElementString("dc", "language", Dc, L.T("tr-TR", "en-US"));
+                    x.WriteStartElement("dcterms", "created", Terms);
+                    x.WriteAttributeString("xsi", "type", "http://www.w3.org/2001/XMLSchema-instance", "dcterms:W3CDTF");
+                    x.WriteString(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture));
+                    x.WriteEndElement();
+                    x.WriteEndElement();
+                });
                 Part(package, "word/styles.xml", Styles);
                 Part(package, "word/document.xml", x =>
                 {
@@ -62,16 +84,20 @@ internal static class WordExport
         xml.WriteEndElement();
     }
 
-    private static void Relationship(ZipArchive package, string path, string type, string target)
+    /// <param name="typesAndTargets">Pairs of relationship type URI and target.</param>
+    private static void Relationship(ZipArchive package, string path, params string[] typesAndTargets)
     {
         Part(package, path, x =>
         {
             x.WriteStartElement("Relationships", "http://schemas.openxmlformats.org/package/2006/relationships");
-            x.WriteStartElement("Relationship");
-            x.WriteAttributeString("Id", "rId1");
-            x.WriteAttributeString("Type", Relationships + type);
-            x.WriteAttributeString("Target", target);
-            x.WriteEndElement();
+            for (int i = 0; i < typesAndTargets.Length; i += 2)
+            {
+                x.WriteStartElement("Relationship");
+                x.WriteAttributeString("Id", "rId" + (i / 2 + 1));
+                x.WriteAttributeString("Type", typesAndTargets[i]);
+                x.WriteAttributeString("Target", typesAndTargets[i + 1]);
+                x.WriteEndElement();
+            }
             x.WriteEndElement();
         });
     }
@@ -94,6 +120,7 @@ internal static class WordExport
         Style(x, "Normal", "Normal", "22");
         Style(x, "Title", "Title", "40");
         Style(x, "Heading1", "heading 1", "28");
+        Style(x, "Heading2", "heading 2", "24");
         x.WriteEndElement();
     }
 
@@ -113,10 +140,11 @@ internal static class WordExport
         Start(x, "pPr");
         if (id != "Normal") ValueElement(x, "keepNext", null);
         Start(x, "spacing");
-        Attr(x, "before", id == "Heading1" ? "200" : "0");
+        Attr(x, "before", id == "Heading1" ? "200" : id == "Heading2" ? "140" : "0");
         Attr(x, "after", id == "Title" ? "160" : "80");
         x.WriteEndElement();
         if (id == "Heading1") ValueElement(x, "outlineLvl", "0");
+        if (id == "Heading2") ValueElement(x, "outlineLvl", "1");
         x.WriteEndElement();
         Start(x, "rPr");
         if (id != "Normal") ValueElement(x, "b", null);
@@ -131,7 +159,7 @@ internal static class WordExport
         if (level > 0)
         {
             Start(x, "pPr");
-            ValueElement(x, "pStyle", level == 2 ? "Title" : "Heading1");
+            ValueElement(x, "pStyle", level == 2 ? "Title" : level == 3 ? "Heading2" : "Heading1");
             x.WriteEndElement();
         }
         Start(x, "r");

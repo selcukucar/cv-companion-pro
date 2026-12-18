@@ -80,6 +80,21 @@ internal static class L
 
     public static string T(string turkish, string english) { return Language == "en" ? english : turkish; }
 
+    /// <summary>Temporarily switches the language, e.g. to write a CV in its own output language.</summary>
+    public static IDisposable Use(string language)
+    {
+        string previous = Language;
+        Language = language == "en" ? "en" : "tr";
+        return new Restore(() => Language = previous);
+    }
+
+    private sealed class Restore : IDisposable
+    {
+        private Action undo;
+        public Restore(Action undo) { this.undo = undo; }
+        public void Dispose() { if (undo != null) { undo(); undo = null; } }
+    }
+
     public static string Field(string label)
     {
         label = label.TrimEnd('*');

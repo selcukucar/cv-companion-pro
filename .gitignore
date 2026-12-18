@@ -2,6 +2,7 @@ build/
 dist/
 packages/
 release-stage-*/
+test-run/
 *.user
 Data/
 *.dat

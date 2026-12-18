@@ -55,9 +55,28 @@ internal sealed class ApiKeys
     public static void Edit(Form owner, string path)
     {
         string title = L.T("Yapay zekâ sağlayıcıları", "AI providers");
+        ApiKeys saved;
+        try { saved = Load(path); }
+        catch (Exception)
+        {
+            // Keys encrypted for another Windows account or computer can never be read here; offer a clean start.
+            if (MessageBox.Show(owner, L.T("Kayıtlı API anahtarları bu Windows hesabında açılamıyor. Dosya başka bir bilgisayardan veya kullanıcıdan gelmiş ya da bozulmuş olabilir. Anahtarlar sıfırlanıp yeniden girilsin mi?",
+                    "The saved API keys cannot be opened in this Windows account. The file may come from another computer or user, or it may be damaged. Reset the keys and enter them again?"),
+                    title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            try
+            {
+                File.Move(path, path + ".okunamayan-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture));
+                saved = Load(path);
+            }
+            catch (Exception)
+            {
+                MessageBox.Show(owner, L.T("Anahtar dosyası sıfırlanamadı. Dosya erişimini kontrol edin.", "The key file could not be reset. Check file access."),
+                    title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+        }
         try
         {
-            var saved = Load(path);
             using (var dialog = new FieldDialog(title) { Font = owner.Font, ClientSize = new System.Drawing.Size(640, 450) })
             {
                 dialog.Note(L.T("Anahtarlar bu Windows kullanıcısı için şifrelenir. Var olan anahtarı korumak için alanı boş bırakın. Kaldırma kutusunu işaretleyip Kaydet ile silebilirsiniz.",

@@ -2,11 +2,45 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using Data = System.Collections.Generic.Dictionary<string, object>;
+
+internal static class NativeMethods
+{
+    private const int AnyProcess = -1;
+    private static readonly IntPtr Broadcast = (IntPtr)0xffff;
+    public static readonly int ShowExisting = RegisterWindowMessage("OzgecmisAsistani.Desktop.Show");
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int RegisterWindowMessage(string name);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AllowSetForegroundWindow(int process);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetLastActivePopup(IntPtr window);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(IntPtr window);
+
+    /// <summary>Asks the running copy to come to the front.</summary>
+    public static bool ShowRunningCopy()
+    {
+        if (ShowExisting == 0) return false;
+        AllowSetForegroundWindow(AnyProcess);
+        return PostMessage(Broadcast, ShowExisting, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    /// <summary>Activates the window, or the dialog it is showing, so focus lands where the user can work.</summary>
+    public static void Activate(IntPtr window) { SetForegroundWindow(GetLastActivePopup(window)); }
+}
 
 internal static class Program
 {
@@ -19,7 +53,9 @@ internal static class Program
         {
             if (!first)
             {
-                MessageBox.Show(L.T("Öz Geçmiş Asistanı zaten açık.", "CV Assistant is already open."), L.T("Öz Geçmiş Asistanı", "CV Assistant"));
+                // Bring the open window forward instead of leaving the user with a message about it.
+                if (!NativeMethods.ShowRunningCopy())
+                    MessageBox.Show(L.T("Öz Geçmiş Asistanı zaten açık.", "CV Assistant is already open."), L.T("Öz Geçmiş Asistanı", "CV Assistant"));
                 return;
             }
             Application.EnableVisualStyles();
@@ -69,7 +105,17 @@ internal sealed class Editor : Form
     private List<Data> documents = new List<Data>();
     private int active;
     private bool rendering, loadFailed, checkingUpdates;
+    private readonly string[] sectionTexts = new string[Model.Sections.Length];
     private string Library { get { return Path.Combine(directory, "taslaklar.json"); } }
+    private string LibraryBackup { get { return Library + ".bak"; } }
+    private string OutputLanguage
+    {
+        get
+        {
+            string language = Model.Value(documents[active], "outputLanguage");
+            return language == "tr" || language == "en" ? language : L.Language;
+        }
+    }
     private Data Cv { get { return (Data)documents[active]["data"]; } }
     private Section Current { get { return (Section)sections.SelectedItem; } }
     private List<Data> Rows { get { return (List<Data>)Cv[Current.Key]; } }
@@ -84,17 +130,20 @@ internal sealed class Editor : Form
         AutoScaleMode = AutoScaleMode.Font;
         Font = SystemFonts.MessageBoxFont;
         var menu = new MenuStrip { AccessibleName = L.T("Ana menü", "Main menu"), TabStop = false };
+        // Access keys are unique within each menu and across the main window (menu bar, labels and buttons).
         var file = new ToolStripMenuItem(L.T("&Dosya", "&File"));
         Command(file, "new", L.T("&Yeni taslak", "&New draft"), Keys.Control | Keys.N, NewDraft);
         Command(file, "rename", L.T("Taslağı yeniden &adlandır…", "&Rename draft…"), Keys.F2, Rename);
         Command(file, "duplicate", L.T("Etkin taslağı &çoğalt…", "D&uplicate active draft…"), Keys.Control | Keys.Shift | Keys.N, DuplicateDraft);
+        Command(file, "deleteDraft", L.T("Etkin taslağı &sil…", "Delete active dra&ft…"), Keys.None, DeleteDraft);
+        Command(file, "outputLanguage", L.T("CV çıktı di&li…", "CV output &language…"), Keys.None, ChooseOutputLanguage);
         Command(file, "import", L.T("JSON &içe aktar…", "&Import JSON…"), Keys.Control | Keys.O, Import);
-        Command(file, "backup", L.T("JSON &yedekle…", "&Back up as JSON…"), Keys.Control | Keys.Shift | Keys.S, () => Export(ExportFormat.Json));
+        Command(file, "backup", L.T("JSON y&edekle…", "&Back up as JSON…"), Keys.Control | Keys.Shift | Keys.S, () => Export(ExportFormat.Json));
         Command(file, "text", L.T("&Düz metin olarak dışa aktar…", "Export as plain &text…"), Keys.Control | Keys.S, () => Export(ExportFormat.Text));
         Command(file, "word", L.T("&Word olarak dışa aktar…", "Export to &Word…"), Keys.Control | Keys.Shift | Keys.W, () => Export(ExportFormat.Word));
         Command(file, "pdf", L.T("&PDF olarak dışa aktar…", "Export to &PDF…"), Keys.Control | Keys.Shift | Keys.P, () => Export(ExportFormat.Pdf));
         Command(file, "exit", L.T("Çı&kış", "E&xit"), Keys.None, Close);
-        var editMenu = new ToolStripMenuItem(L.T("&Düzen", "&Edit"));
+        var editMenu = new ToolStripMenuItem(L.T("Dü&zen", "&Edit"));
         Command(editMenu, "undo", L.T("&Son silinen kaydı geri al", "&Undo last entry deletion"), Keys.Control | Keys.Z, UndoDelete);
         Command(editMenu, "find", L.T("CV’de &ara…", "&Find in CV…"), Keys.Control | Keys.F, FindInCv);
         var view = new ToolStripMenuItem(L.T("&Görünüm", "&View"));
@@ -104,13 +153,13 @@ internal sealed class Editor : Form
         var tools = new ToolStripMenuItem(L.T("&Araçlar", "&Tools"));
         Command(tools, "review", L.T("&CV denetimi", "&Review CV"), Keys.F7, Review);
         Command(tools, "settings", L.T("&Ayarlar…", "&Settings…"), Keys.Control | Keys.Oemcomma, OpenPreferences);
-        Command(tools, "summary", L.T("Yapay zekâ ile &özet öner…", "Suggest &summary with AI…"), Keys.Control | Keys.G, SuggestSummary);
+        Command(tools, "summary", L.T("Yapay zekâ ile &özet öner…", "Suggest summary with &AI…"), Keys.Control | Keys.G, SuggestSummary);
         Command(tools, "job", L.T("İş &ilanını karşılaştır…", "Compare &job posting…"), Keys.F9, CompareJobPosting);
         var help = new ToolStripMenuItem(L.T("&Yardım", "&Help"));
         Command(help, "guide", L.T("&Kullanım kılavuzu", "&User guide"), Keys.F1, Help);
-        Command(help, "shortcuts", L.T("&Klavye kısayolları…", "&Keyboard shortcuts…"), Keys.None, OpenShortcuts);
+        Command(help, "shortcuts", L.T("Klavye kısa&yolları…", "&Keyboard shortcuts…"), Keys.None, OpenShortcuts);
         Command(help, "feedback", L.T("&Geri bildirim…", "&Feedback…"), Keys.None, OpenFeedback);
-        Command(help, "updates", L.T("&Güncellemeleri denetle…", "Check for &updates…"), Keys.None, CheckForUpdates);
+        Command(help, "updates", L.T("Gün&cellemeleri denetle…", "Check for up&dates…"), Keys.None, CheckForUpdates);
         Command(help, "about", L.T("&Hakkında", "&About"), Keys.None, About);
         menu.Items.AddRange(new ToolStripItem[] { file, editMenu, view, tools, help });
         MainMenuStrip = menu;
@@ -158,10 +207,10 @@ internal sealed class Editor : Form
         layout.Controls.Add(detail, 1, 2);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, TabIndex = 5, Margin = new Padding(0, 12, 0, 0) };
-        edit = ButtonFor(actions, L.T("&Düzenle…", "&Edit…"), () => Edit(false));
-        add = ButtonFor(actions, L.T("&Kayıt ekle…", "&Add entry…"), () => Edit(true));
-        remove = ButtonFor(actions, L.T("&Sil…", "&Delete…"), Remove);
-        up = ButtonFor(actions, L.T("Yu&karı taşı", "Move &up"), () => MoveRow(-1));
+        edit = ButtonFor(actions, L.T("Düze&nle…", "Ed&it…"), () => Edit(false));
+        add = ButtonFor(actions, L.T("&Kayıt ekle…", "A&dd entry…"), () => Edit(true));
+        remove = ButtonFor(actions, L.T("&Sil…", "De&lete…"), Remove);
+        up = ButtonFor(actions, L.T("Yuka&rı taşı", "Move &up"), () => MoveRow(-1));
         down = ButtonFor(actions, L.T("Aşa&ğı taşı", "Move dow&n"), () => MoveRow(1));
         layout.Controls.Add(actions, 0, 3);
         layout.SetColumnSpan(actions, 2);
@@ -170,6 +219,9 @@ internal sealed class Editor : Form
         layout.SetColumnSpan(status, 2);
         Controls.Add(layout);
         Controls.Add(menu);
+        // Section names carry their entry count, so a screen reader user hears "Work experience, 3 entries".
+        sections.FormattingEnabled = true;
+        sections.Format += delegate(object s, ListControlConvertEventArgs e) { e.Value = SectionText((Section)e.ListItem); };
         sections.Items.AddRange(Model.Sections);
         sections.SelectedIndexChanged += delegate { if (!rendering) RenderRows(0); };
         entries.SelectedIndexChanged += delegate { if (!rendering) SetButtons(); };
@@ -205,20 +257,16 @@ internal sealed class Editor : Form
         {
             if (File.Exists(Library))
             {
-                var library = Model.Read(Library) as Data;
-                var saved = Model.Get(library, "drafts") as object[];
-                if (saved == null || saved.Length == 0) throw new InvalidDataException(L.T("Taslak listesi bulunamadı.", "The draft list could not be found."));
-                var loaded = new List<Data>();
-                foreach (Data item in saved)
-                    loaded.Add(new Data { { "name", Model.Value(item, "name") }, { "data", Model.Normalize(Model.Get(item, "data")) } });
-                active = Math.Max(0, Math.Min(loaded.Count - 1, Convert.ToInt32(Model.Get(library, "active"))));
+                int selected;
+                var loaded = Model.ReadDrafts(Model.Read(Library), out selected);
                 documents = loaded;
+                active = selected;
             }
         }
         catch (Exception error)
         {
             loadFailed = true;
-            Shown += delegate { Alert(L.T("Yerel taslak dosyası okunamadı. Bu oturumda JSON ile yedekleyebilirsiniz. ", "Local drafts could not be read. You can export a JSON backup during this session. ") + error.Message); };
+            Shown += delegate { RecoverLibrary(error); };
         }
         if (documents.Count == 0)
             documents.Add(new Data { { "name", L.T("İlk taslak", "First draft") }, { "data", Model.NewCv() } });
@@ -233,7 +281,8 @@ internal sealed class Editor : Form
         {
             if (loadFailed) throw new InvalidOperationException(L.T("Mevcut taslak dosyası okunamadığı için yerel kayıt devre dışı.", "Local saving is disabled because the existing draft file could not be read."));
             Directory.CreateDirectory(directory);
-            Model.Write(Library, new Data { { "active", active }, { "drafts", documents } });
+            // The previous library stays in taslaklar.json.bak so a damaged file can be recovered.
+            Model.Write(Library, new Data { { "active", active }, { "drafts", documents } }, LibraryBackup);
             status.Text = message ?? L.T("Taslak kaydedildi.", "Draft saved.");
             return true;
         }
@@ -243,6 +292,75 @@ internal sealed class Editor : Form
             Alert(L.T("Taslak kaydedilemedi. ", "The draft could not be saved. ") + error.Message);
             return false;
         }
+    }
+
+    private void RecoverLibrary(Exception error)
+    {
+        List<Data> restored = null;
+        int restoredActive = 0;
+        try
+        {
+            if (File.Exists(LibraryBackup)) restored = Model.ReadDrafts(Model.Read(LibraryBackup), out restoredActive);
+        }
+        catch (Exception) { restored = null; }
+
+        string question = L.T("Yerel taslak dosyası okunamadı. ", "Local drafts could not be read. ") + error.Message +
+            Environment.NewLine + Environment.NewLine +
+            (restored != null
+                ? string.Format(L.T("Son sağlam yedekte {0} taslak bulundu. Bozuk dosya ayrı bir adla saklansın ve yedek geri yüklensin mi?",
+                    "The last good backup contains {0} drafts. Keep the damaged file under another name and restore the backup?"), restored.Count)
+                : L.T("Bozuk dosya ayrı bir adla saklansın ve boş bir taslakla devam edilsin mi?",
+                    "Keep the damaged file under another name and continue with an empty draft?")) +
+            Environment.NewLine + Environment.NewLine +
+            L.T("Hayır derseniz bu oturumda yerel kayıt devre dışı kalır. JSON yedeği yine alınabilir.",
+                "If you choose No, local saving stays disabled in this session. You can still export a JSON backup.");
+        if (MessageBox.Show(this, question, L.T("Öz Geçmiş Asistanı", "CV Assistant"), MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1) != DialogResult.Yes) return;
+
+        string damaged = Path.Combine(directory, "taslaklar-bozuk-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".json");
+        try { File.Move(Library, damaged); }
+        catch (Exception moveError)
+        {
+            Alert(L.T("Bozuk dosya taşınamadı. Yerel kayıt devre dışı kalıyor. ", "The damaged file could not be moved. Local saving stays disabled. ") + moveError.Message);
+            return;
+        }
+        loadFailed = false;
+        if (restored != null)
+        {
+            documents = restored;
+            active = restoredActive;
+        }
+        Save(restored != null
+            ? L.T("Taslaklar yedekten geri yüklendi.", "Drafts were restored from the backup.")
+            : L.T("Yeni bir taslak kütüphanesi başlatıldı.", "A new draft library was started."));
+        RenderDrafts();
+        RenderRows(0);
+        sections.Focus();
+    }
+
+    private string SectionText(Section section)
+    {
+        if (section.Key == "form" || documents.Count == 0) return section.Name;
+        int count = ((List<Data>)Cv[section.Key]).Count;
+        return section.Name + ", " + (count == 0 ? L.T("kayıt yok", "no entries") :
+            string.Format(L.T("{0} kayıt", count == 1 ? "{0} entry" : "{0} entries"), count));
+    }
+
+    /// <summary>Updates only the section names whose entry count changed, keeping the selection.</summary>
+    private void RefreshSectionNames()
+    {
+        bool wasRendering = rendering;
+        rendering = true;
+        int selected = sections.SelectedIndex;
+        for (int i = 0; i < sections.Items.Count; i++)
+        {
+            string text = SectionText((Section)sections.Items[i]);
+            if (sectionTexts[i] == text) continue;
+            sectionTexts[i] = text;
+            sections.Items[i] = sections.Items[i];
+        }
+        if (sections.SelectedIndex != selected) sections.SelectedIndex = selected;
+        rendering = wasRendering;
     }
 
     private void RenderDrafts()
@@ -257,7 +375,9 @@ internal sealed class Editor : Form
     private void RenderRows(int selected)
     {
         rendering = true;
+        RefreshSectionNames();
         sectionTitle.Text = Current.Name;
+        entries.AccessibleName = string.Format(L.T("{0} kayıtları", "{0} entries"), Current.Name);
         entries.Items.Clear();
         if (Current.Key != "form")
             for (int i = 0; i < Rows.Count; i++) entries.Items.Add(Model.EntryName(Current, Rows[i], i));
@@ -389,23 +509,99 @@ internal sealed class Editor : Form
     {
         string name = AskName(L.T("Etkin taslağı çoğalt", "Duplicate active draft"), drafts.Text + L.T(" kopyası", " copy"));
         if (string.IsNullOrEmpty(name)) return;
-        try { AddDraft(name, Model.CopyCv(Cv), L.T("Taslak çoğaltıldı ve etkinleştirildi.", "Draft duplicated and activated.")); }
+        string language = Model.Value(documents[active], "outputLanguage");
+        try { AddDraft(name, Model.CopyCv(Cv), L.T("Taslak çoğaltıldı ve etkinleştirildi.", "Draft duplicated and activated."), language.Length > 0 ? language : null); }
         catch (Exception error) { Alert(L.T("Taslak çoğaltılamadı. ", "The draft could not be duplicated. ") + error.Message); }
     }
 
-    private void AddDraft(string name, Data cv, string message = null)
+    private void AddDraft(string name, Data cv, string message = null, string outputLanguage = null)
     {
-        int previous = active;
-        documents.Add(new Data { { "name", name }, { "data", cv } });
-        active = documents.Count - 1;
+        var draft = new Data { { "name", name }, { "data", cv } };
+        if (outputLanguage != null) draft["outputLanguage"] = outputLanguage;
+        AddDrafts(new List<Data> { draft }, message);
+    }
+
+    private void AddDrafts(List<Data> added, string message)
+    {
+        int previous = active, firstAdded = documents.Count;
+        foreach (var draft in added)
+        {
+            if (Model.Value(draft, "name").Trim().Length == 0) draft["name"] = L.T("Taslak ", "Draft ") + (documents.Count + 1);
+            documents.Add(draft);
+        }
+        active = firstAdded;
         if (!Save(message) && !loadFailed)
         {
-            documents.RemoveAt(active);
+            documents.RemoveRange(firstAdded, documents.Count - firstAdded);
             active = previous;
         }
         RenderDrafts();
         RenderRows(0);
         sections.Focus();
+    }
+
+    private void DeleteDraft()
+    {
+        string title = L.T("Etkin taslağı sil", "Delete active draft");
+        if (documents.Count < 2)
+        {
+            MessageBox.Show(this, L.T("Son taslak silinemez. Önce yeni bir taslak oluşturun.", "The last draft cannot be deleted. Create another draft first."),
+                title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        string name = drafts.Text;
+        if (MessageBox.Show(this, string.Format(L.T("“{0}” taslağı silinsin mi? Bu işlem geri alınamaz. Gerekirse önce JSON yedeği alın.",
+                "Delete the draft “{0}”? This cannot be undone. Back it up as JSON first if you may need it."), name),
+            title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+
+        int previous = active;
+        Data removed = documents[active];
+        documents.RemoveAt(active);
+        active = Math.Min(previous, documents.Count - 1);
+        if (Save(string.Format(L.T("“{0}” taslağı silindi.", "The draft “{0}” was deleted."), name)))
+            lastDeletion.Remove((Data)removed["data"]);
+        else
+        {
+            documents.Insert(previous, removed);
+            active = previous;
+        }
+        RenderDrafts();
+        RenderRows(0);
+        drafts.Focus();
+    }
+
+    private void ChooseOutputLanguage()
+    {
+        string title = L.T("CV çıktı dili", "CV output language");
+        using (var dialog = new FieldDialog(title, "language") { Font = Font })
+        {
+            dialog.Note(L.T("Önizleme, düz metin, Word ve PDF çıktılarındaki başlıklar ve yapay zekâ özeti bu dilde hazırlanır. Yazdığınız metin çevrilmez. Arayüz dili değişmez.",
+                "Headings in the preview, plain text, Word and PDF exports, and AI summaries use this language. Your own text is not translated. The interface language does not change."));
+            dialog.Choice("language", L.T("Çıktı &dili", "Output &language"), new[] { "Türkçe", "English" }, OutputLanguage == "en" ? 1 : 0);
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            var values = new Data();
+            dialog.CopyTo(values);
+            string selected = Model.Value(values, "language") == "English" ? "en" : "tr";
+            object previous;
+            bool hadLanguage = documents[active].TryGetValue("outputLanguage", out previous);
+            documents[active]["outputLanguage"] = selected;
+            if (!Save(string.Format(L.T("Bu taslağın çıktı dili: {0}.", "Output language for this draft: {0}."), selected == "en" ? "English" : "Türkçe")))
+            {
+                if (hadLanguage) documents[active]["outputLanguage"] = previous;
+                else documents[active].Remove("outputLanguage");
+            }
+        }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (NativeMethods.ShowExisting != 0 && m.Msg == NativeMethods.ShowExisting)
+        {
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            NativeMethods.Activate(Handle);
+            return;
+        }
+        base.WndProc(ref m);
     }
 
     private void Rename()
@@ -420,10 +616,31 @@ internal sealed class Editor : Form
 
     private void Import()
     {
-        using (var dialog = new OpenFileDialog { Title = L.T("JSON yedeğini aç", "Open JSON backup"), Filter = L.T("JSON yedeği (*.json)|*.json", "JSON backup (*.json)|*.json") })
+        using (var dialog = new OpenFileDialog {
+            Title = L.T("JSON yedeğini veya taslak arşivini aç", "Open JSON backup or draft archive"),
+            Filter = L.T("JSON yedeği veya taslak arşivi (*.json)|*.json", "JSON backup or draft archive (*.json)|*.json")
+        })
         {
+            // Reinstalling archives old drafts as taslaklar-onceki-*.json; start where they are.
+            try
+            {
+                if (Directory.Exists(directory) && Directory.GetFiles(directory, "taslaklar-onceki-*.json").Length > 0)
+                    dialog.InitialDirectory = directory;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            try { AddDraft(Path.GetFileNameWithoutExtension(dialog.FileName), Model.Normalize(Model.Read(dialog.FileName))); }
+            try
+            {
+                object content = Model.Read(dialog.FileName);
+                if (Model.IsLibrary(content))
+                {
+                    int ignored;
+                    var imported = Model.ReadDrafts(content, out ignored);
+                    AddDrafts(imported, string.Format(L.T("{0} taslak içe aktarıldı. İlki etkinleştirildi.", "{0} drafts imported. The first one is active."), imported.Count));
+                }
+                else AddDraft(Path.GetFileNameWithoutExtension(dialog.FileName), Model.Normalize(content));
+            }
             catch (Exception error) { Alert(L.T("Yedek içe aktarılamadı. ", "The backup could not be imported. ") + error.Message); }
         }
     }
@@ -435,27 +652,57 @@ internal sealed class Editor : Form
         using (var dialog = new SaveFileDialog {
             Title = format == ExportFormat.Json ? L.T("JSON yedeğini kaydet", "Save JSON backup") : format == ExportFormat.Word ? L.T("Word belgesini kaydet", "Save Word document") : format == ExportFormat.Pdf ? L.T("PDF dosyasını kaydet", "Save PDF file") : L.T("Düz metin olarak kaydet", "Save as plain text"),
             Filter = format == ExportFormat.Json ? L.T("JSON yedeği (*.json)|*.json", "JSON backup (*.json)|*.json") : format == ExportFormat.Word ? L.T("Word belgesi (*.docx)|*.docx", "Word document (*.docx)|*.docx") : format == ExportFormat.Pdf ? L.T("PDF dosyası (*.pdf)|*.pdf", "PDF file (*.pdf)|*.pdf") : L.T("Düz metin (*.txt)|*.txt", "Plain text (*.txt)|*.txt"),
-            FileName = L.T("ozgecmis", "cv")
+            FileName = ExportFileName()
         })
         {
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            string exportTitle = L.T("Dışa aktarma", "Export");
             try
             {
-                if (format == ExportFormat.Json)
+                using (L.Use(OutputLanguage))
                 {
-                    var payload = new Data(Cv) { { "app", "ozgecmis-asistani" }, { "exportedAt", DateTime.UtcNow.ToString("o") } };
-                    Model.Write(dialog.FileName, payload);
+                    if (format == ExportFormat.Json)
+                    {
+                        var payload = new Data(Cv) { { "app", "ozgecmis-asistani" }, { "exportedAt", DateTime.UtcNow.ToString("o") } };
+                        Model.Write(dialog.FileName, payload);
+                    }
+                    else if (format == ExportFormat.Word) WordExport.Save(dialog.FileName, Cv);
+                    else if (format == ExportFormat.Pdf) PdfExport.Save(dialog.FileName, Cv);
+                    else Model.AtomicWrite(dialog.FileName, Model.Plain(Cv));
                 }
-                else if (format == ExportFormat.Word) WordExport.Save(dialog.FileName, Cv);
-                else if (format == ExportFormat.Pdf) PdfExport.Save(dialog.FileName, Cv);
-                else Model.AtomicWrite(dialog.FileName, Model.Plain(Cv));
-                MessageBox.Show(this, L.T("Dosya kaydedildi.", "File saved."), L.T("Dışa aktarma", "Export"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
-            catch (Exception error) { Alert(L.T("Dosya kaydedilemedi. ", "The file could not be saved. ") + error.Message); }
+            catch (Exception error)
+            {
+                Alert(L.T("Dosya kaydedilemedi. ", "The file could not be saved. ") + error.Message);
+                return;
+            }
+            status.Text = L.T("Dosya kaydedildi: ", "File saved: ") + Path.GetFileName(dialog.FileName);
+            if (format == ExportFormat.Json)
+            {
+                MessageBox.Show(this, L.T("Dosya kaydedildi.", "File saved."), exportTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (MessageBox.Show(this, L.T("Dosya kaydedildi. Şimdi açılsın mı?", "File saved. Open it now?"), exportTitle,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            try { Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true }); }
+            catch (Exception error) { Alert(L.T("Dosya açılamadı. ", "The file could not be opened. ") + error.Message); }
         }
     }
 
-    private void Preview() { ReadText(L.T("Düz metin önizlemesi", "Plain text preview"), Model.Plain(Cv), true); }
+    private string ExportFileName()
+    {
+        string name = Model.Value((Data)Cv["form"], "name").Trim();
+        if (name.Length == 0) return L.T("ozgecmis", "cv");
+        foreach (char invalid in Path.GetInvalidFileNameChars()) name = name.Replace(invalid, '_');
+        return name.Length > 80 ? name.Substring(0, 80) : name;
+    }
+
+    private void Preview()
+    {
+        string text;
+        using (L.Use(OutputLanguage)) text = Model.Plain(Cv);
+        ReadText(L.T("Düz metin önizlemesi", "Plain text preview"), text, true);
+    }
 
     private void FindInCv()
     {
@@ -540,7 +787,7 @@ internal sealed class Editor : Form
 
     private void SuggestSummary()
     {
-        string suggested = SummaryDialog.Suggest(this, Cv, ApiKeysPath);
+        string suggested = SummaryDialog.Suggest(this, Cv, ApiKeysPath, OutputLanguage);
         if (suggested == null) return;
         var form = (Data)Cv["form"];
         object previous;
@@ -735,7 +982,7 @@ internal sealed class Editor : Form
             var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, TabIndex = 1 };
             if (allowCopy)
             {
-                ButtonFor(actions, L.T("Tüm metni &kopyala", "&Copy all text"), () =>
+                ButtonFor(actions, L.T("Tüm metni k&opyala", "Co&py all text"), () =>
                 {
                     try
                     {

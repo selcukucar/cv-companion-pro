@@ -79,7 +79,19 @@ internal static class Shortcuts
             key == Keys.Oemcomma || key == Keys.OemPeriod;
         if ((modifiers & ~(Keys.Control | Keys.Alt | Keys.Shift)) != 0 ||
             keys == (Keys.Alt | Keys.F4)) return false;
+        if (character && IsReserved(key, modifiers)) return false;
         return function || (character && (modifiers & (Keys.Control | Keys.Alt)) != 0);
+    }
+
+    /// <summary>
+    /// Alt (or Alt+Shift) with a letter or digit opens menus and presses buttons by their access keys,
+    /// and Ctrl+A/C/V/X/Z/Y are the standard editing keys. Taking them over would break keyboard access.
+    /// </summary>
+    private static bool IsReserved(Keys key, Keys modifiers)
+    {
+        if ((modifiers & Keys.Control) == 0) return true;
+        if (modifiers != Keys.Control) return false;
+        return key == Keys.A || key == Keys.C || key == Keys.V || key == Keys.X || key == Keys.Y;
     }
 }
 
@@ -134,7 +146,20 @@ internal sealed class ShortcutsDialog : Form
 
         list.SelectedIndexChanged += delegate
         {
-            if (list.SelectedIndex >= 0) input.Text = Shortcuts.Format(Assignments[commands[list.SelectedIndex].Id]);
+            if (switching || list.SelectedIndex == shownIndex) return;
+            // Keep a shortcut that was typed but not yet applied before moving to another command.
+            if (shownIndex >= 0 && input.Text.Trim() != Shortcuts.Format(Assignments[commands[shownIndex].Id]))
+            {
+                int next = list.SelectedIndex;
+                switching = true;
+                list.SelectedIndex = shownIndex;
+                bool applied = ApplySelected();
+                if (applied) list.SelectedIndex = next;
+                switching = false;
+                if (!applied) return;
+            }
+            shownIndex = list.SelectedIndex;
+            if (shownIndex >= 0) input.Text = Shortcuts.Format(Assignments[commands[shownIndex].Id]);
         };
         apply.Click += delegate { ApplySelected(); };
         input.KeyDown += delegate(object sender, KeyEventArgs args)
@@ -160,12 +185,18 @@ internal sealed class ShortcutsDialog : Form
         return command.Name + " — " + (shortcut.Length > 0 ? shortcut : L.T("Kısayol yok", "No shortcut"));
     }
 
+    private int shownIndex = -1;
+    private bool switching;
+
     private void Populate(int index)
     {
+        switching = true;
         list.Items.Clear();
         foreach (var command in commands) list.Items.Add(Row(command));
         list.SelectedIndex = Math.Max(0, index);
-        input.Text = Shortcuts.Format(Assignments[commands[list.SelectedIndex].Id]);
+        shownIndex = list.SelectedIndex;
+        input.Text = Shortcuts.Format(Assignments[commands[shownIndex].Id]);
+        switching = false;
     }
 
     private bool ApplySelected()
@@ -175,8 +206,8 @@ internal sealed class ShortcutsDialog : Form
         Keys keys;
         if (!Shortcuts.TryParse(input.Text, out keys))
         {
-            MessageBox.Show(this, L.T("F1–F24 veya Ctrl ya da Alt ile birlikte bir harf ya da rakam kullanın. Örnek: Ctrl+Shift+P.",
-                "Use F1–F24 or combine Ctrl or Alt with a letter or number. Example: Ctrl+Shift+P."),
+            MessageBox.Show(this, L.T("F1–F24 veya Ctrl ile birlikte bir harf ya da rakam kullanın. Örnek: Ctrl+Shift+P. Alt+harf menüler için, Ctrl+A, C, V, X ve Y düzenleme için ayrılmıştır.",
+                "Use F1–F24 or combine Ctrl with a letter or number. Example: Ctrl+Shift+P. Alt+letter is reserved for menus, and Ctrl+A, C, V, X and Y for editing."),
                 Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             input.Focus();
             return false;

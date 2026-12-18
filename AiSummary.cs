@@ -34,9 +34,9 @@ internal static class AiSummary
         return string.IsNullOrWhiteSpace(value) ? "" : label + ": " + value.Trim();
     }
 
-    internal static HttpRequestMessage CreateRequest(string provider, string input, string key)
+    internal static HttpRequestMessage CreateRequest(string provider, string input, string key, string language)
     {
-        string instructions = "Draft a short professional CV summary in " + L.T("Turkish", "English") +
+        string instructions = "Draft a short professional CV summary in " + (language == "en" ? "English" : "Turkish") +
             ". Use only facts in the user's notes. Never invent employers, skills, achievements or qualifications. " +
             "Omit contact details. Return only the summary as plain text in two or three sentences.";
         bool gemini = provider == ApiKeys.Gemini;
@@ -50,7 +50,8 @@ internal static class AiSummary
             body = new Data {
                 { "systemInstruction", TextParts(instructions) },
                 { "contents", new[] { TextParts(input) } },
-                { "generationConfig", new Data { { "maxOutputTokens", 600 } } }
+                // Thinking models count reasoning tokens against this limit; a small limit ends the reply early.
+                { "generationConfig", new Data { { "maxOutputTokens", 4096 } } }
             };
         }
         else
@@ -58,7 +59,8 @@ internal static class AiSummary
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
             body = new Data {
                 { "model", "gpt-5.4-mini" }, { "input", input }, { "instructions", instructions },
-                { "store", false }, { "max_output_tokens", 350 }
+                // Reasoning tokens count against max_output_tokens; keep reasoning light and leave room for the text.
+                { "store", false }, { "max_output_tokens", 4096 }, { "reasoning", new Data { { "effort", "low" } } }
             };
         }
 
@@ -71,12 +73,12 @@ internal static class AiSummary
         return new Data { { "parts", new[] { new Data { { "text", text } } } } };
     }
 
-    public static async Task<string> Generate(string provider, string input, string key, CancellationToken cancel)
+    public static async Task<string> Generate(string provider, string input, string key, string language, CancellationToken cancel)
     {
         // Old Windows installations may default to a TLS version the API no longer accepts.
         if (ServicePointManager.SecurityProtocol != 0)
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-        using (var request = CreateRequest(provider, input, key))
+        using (var request = CreateRequest(provider, input, key, language))
         using (var response = await Client.SendAsync(request, cancel).ConfigureAwait(false))
         {
             if (!response.IsSuccessStatusCode) throw new InvalidOperationException(ErrorMessage(provider, response.StatusCode));

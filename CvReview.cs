@@ -12,7 +12,7 @@ internal static class CvReview
     };
 
     public static string OutputNotes { get { return
-        L.T("Word çıktısında bölüm başlıklarıyla gezinebilirsiniz. ", "You can navigate the Word document by section headings. ") +
+        L.T("Word çıktısında bölümler Başlık 1, iş ve eğitim gibi kayıtlar Başlık 2 olarak işaretlenir. ", "In Word, sections use Heading 1 and entries such as jobs and schools use Heading 2. ") +
         L.T("PDF çıktısı, başlık etiketleri ve yer imleri içerir. Başlık gezinmesi için etiketli PDF destekleyen bir okuyucu kullanın.",
             "PDF exports include heading tags and bookmarks. Use a reader that supports tagged PDFs for heading navigation."); } }
 
