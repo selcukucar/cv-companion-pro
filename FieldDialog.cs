@@ -16,8 +16,10 @@ internal sealed class FieldDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Font;
         Font = SystemFonts.MessageBoxFont;
-        ClientSize = new Size(620, 430);
-        MinimumSize = new Size(440, 300);
+        ClientSize = Ui.Scale(620, 430);
+        MinimumSize = Ui.Scale(440, 300);
+        Ui.KeepOnScreen(this);
+        saves = confirmLabel == null;
         ShowInTaskbar = false;
         MinimizeBox = false;
         MaximizeBox = false;
@@ -51,6 +53,9 @@ internal sealed class FieldDialog : Form
 
     private string note;
 
+    /// <summary>False when the main button sends, compares or applies instead of saving.</summary>
+    private readonly bool saves;
+
     private Data initial;
 
     private Data Snapshot()
@@ -77,6 +82,14 @@ internal sealed class FieldDialog : Form
     {
         base.OnFormClosing(e);
         if (e.Cancel || DialogResult == DialogResult.OK || e.CloseReason != CloseReason.UserClosing && e.CloseReason != CloseReason.None || !Changed()) return;
+        // Here "yes" must never send text to an AI provider or start another action the user did not choose.
+        if (!saves)
+        {
+            e.Cancel = MessageBox.Show(this,
+                L.T("Pencere kapatılsın mı? Yazdıklarınız kaybolur.", "Close this window? What you typed will be lost."),
+                Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK;
+            return;
+        }
         var answer = MessageBox.Show(this,
             L.T("Değişiklikleriniz kaydedilmedi. Kaydetmek istiyor musunuz?", "Your changes have not been saved. Do you want to save them?"),
             Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1);
@@ -136,7 +149,7 @@ internal sealed class FieldDialog : Form
     public void Note(string text)
     {
         int row = fields.RowCount++;
-        var label = new Label { Text = text, AutoSize = true, MaximumSize = new Size(540, 0) };
+        var label = new Label { Text = text, AutoSize = true, MaximumSize = new Size(Ui.Scale(540), 0) };
         fields.Controls.Add(label, 0, row);
         fields.SetColumnSpan(label, 2);
         note = note == null ? text : note + " " + text;

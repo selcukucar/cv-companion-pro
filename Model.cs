@@ -134,8 +134,15 @@ internal static class Model
         try
         {
             write(temporary);
-            if (File.Exists(path)) File.Replace(temporary, path, backup);
-            else File.Move(temporary, path);
+            if (!File.Exists(path)) File.Move(temporary, path);
+            else
+                try { File.Replace(temporary, path, backup, true); }
+                catch (IOException)
+                {
+                    // Windows may stop halfway, after moving the old file away. The new file must then take its place.
+                    if (File.Exists(path) || !File.Exists(temporary)) throw;
+                    File.Move(temporary, path);
+                }
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
@@ -190,8 +197,19 @@ internal static class Model
 
     public static string EntryName(Section section, Data row, int index)
     {
+        return (index + 1) + ". " + EntryTitle(section, row);
+    }
+
+    public static string EntryTitle(Section section, Data row)
+    {
         string title = string.Join(" · ", section.Fields.Take(2).Select(f => Value(row, f[0]).Trim()).Where(v => v.Length > 0));
-        return (index + 1) + ". " + (title.Length == 0 ? L.T("Boş kayıt", "Empty entry") : title);
+        return title.Length == 0 ? L.T("Boş kayıt", "Empty entry") : title;
+    }
+
+    /// <summary>True when none of the section's fields are filled in; an unchecked box counts as empty.</summary>
+    public static bool IsBlank(Section section, Data values)
+    {
+        return section.Fields.All(field => IsFlag(field) ? !Checked(values, field[0]) : string.IsNullOrWhiteSpace(Value(values, field[0])));
     }
 
     public static IEnumerable<Tuple<string, int>> Paragraphs(Data cv)
@@ -233,7 +251,12 @@ internal static class Model
             }
         }
         if (Equals(Get(form, "refRequest"), true))
+        {
+            // Without its own heading the sentence would seem to belong to the previous section.
+            if (((List<Data>)cv["references"]).Count == 0)
+                yield return Tuple.Create(Sections.Last().Name, SectionHeading);
             yield return Tuple.Create(L.T("Referanslar talep üzerine paylaşılır.", "References are available on request."), 0);
+        }
     }
 
     /// <summary>Returns the entry heading (empty for one-line entries) and its body text.</summary>

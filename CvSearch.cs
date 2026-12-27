@@ -59,7 +59,7 @@ internal static class CvSearch
         int start = Math.Max(0, match - 24);
         if (char.IsLowSurrogate(text[start])) start--;
         int end = Math.Min(start + ExcerptLength, text.Length);
-        if (char.IsHighSurrogate(text[end - 1])) end++;
+        if (end < text.Length && char.IsHighSurrogate(text[end - 1])) end++;
         return (start > 0 ? "…" : "") + text.Substring(start, end - start) + (end < text.Length ? "…" : "");
     }
 }

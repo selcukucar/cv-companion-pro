@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Data = System.Collections.Generic.Dictionary<string, object>;
 
@@ -12,24 +13,45 @@ internal static class ReleaseSmoke
 {
     private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
 
+    private static volatile string step = "start";
+
+    private static void Run(Action check)
+    {
+        step = check.Method.Name;
+        check();
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
         string root = args[0];
+        // An unexpected message box would otherwise block the run forever.
+        var watchdog = new System.Threading.Thread(() =>
+        {
+            System.Threading.Thread.Sleep(60000);
+            Console.Error.WriteLine("Timed out during " + step + ".");
+            Environment.Exit(3);
+        }) { IsBackground = true };
+        watchdog.Start();
         Application.EnableVisualStyles();
-        CheckAccessibilityImprovements();
+        Run(CheckAccessibilityImprovements);
         foreach (string language in new[] { "tr", "en" })
             using (L.Use(language))
                 CheckAccessKeys(language);
-        CheckShortcutRules();
+        Run(CheckShortcutRules);
         CheckDraftArchiveImport(root);
         CheckOutputs(root);
-        CheckSectionCountsAndBackup();
-        CheckUnsavedChanges();
+        Run(CheckSectionCountsAndBackup);
+        Run(CheckUnsavedChanges);
         CheckContentFeatures(root);
-        CheckAnnouncements();
-        CheckProductInfo();
-        Console.WriteLine("Accessibility switches, unique access keys, shortcut rules, archive import, entry headings, output language, section counts, library backup, unsaved-change detection, bullets, ongoing and hidden fields, review findings, spoken notifications, dialog notes, guide and product details passed.");
+        Run(CheckAnnouncements);
+        Run(CheckProductInfo);
+        Run(CheckPrompts);
+        Run(CheckVisibleResults);
+        Run(() => CheckUpgradeAndDates(root));
+        Run(CheckFirstCv);
+        Run(CheckScreenSupport);
+        Console.WriteLine("Accessibility switches, unique access keys, shortcut rules, archive import, entry headings, output language, section counts, library backup, unsaved-change detection, bullets, ongoing and hidden fields, review findings, spoken notifications, dialog notes, guide and product details, close prompts, visible results, kept shortcuts, date formats and screen scaling passed.");
     }
 
     private static void CheckContentFeatures(string root)
@@ -114,7 +136,7 @@ internal static class ReleaseSmoke
 
     private static void CheckProductInfo()
     {
-        if (AppInfo.DisplayVersion != "2026.12") throw new Exception("Display version is " + AppInfo.DisplayVersion);
+        if (AppInfo.DisplayVersion != "2026.12.1") throw new Exception("Display version is " + AppInfo.DisplayVersion);
         if (AppInfo.Display(new Version(2026, 12, 1, 0)) != "2026.12.1") throw new Exception("Patch version display.");
         var company = (AssemblyCompanyAttribute)Attribute.GetCustomAttribute(typeof(AppInfo).Assembly, typeof(AssemblyCompanyAttribute));
         if (company == null || company.Company != "Selçuk Uçar") throw new Exception("Assembly company.");
@@ -134,6 +156,213 @@ internal static class ReleaseSmoke
                 string about = (string)typeof(Editor).GetMethod("AboutText", Private).Invoke(editor, null);
                 if (!about.Contains("Selçuk Uçar") || !about.Contains("2026.12") || !about.Contains("MIT")) throw new Exception("About text.");
             }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string type, string title);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int length);
+    [DllImport("user32.dll")]
+    private static extern IntPtr PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    private static extern bool IsProcessDPIAware();
+
+    /// <summary>Runs an action, presses the given button in every message box it opens and returns the box texts.</summary>
+    private static List<string> AnswerBoxes(int button, Action action)
+    {
+        var texts = new List<string>();
+        int own = System.Diagnostics.Process.GetCurrentProcess().Id;
+        using (var timer = new Timer { Interval = 40 })
+        {
+            timer.Tick += delegate
+            {
+                IntPtr box = IntPtr.Zero;
+                while ((box = FindWindowEx(IntPtr.Zero, box, "#32770", null)) != IntPtr.Zero)
+                {
+                    int process;
+                    GetWindowThreadProcessId(box, out process);
+                    IntPtr label = GetDlgItem(box, 0xFFFF);
+                    if (process != own || label == IntPtr.Zero) continue;
+                    var text = new System.Text.StringBuilder(1000);
+                    GetWindowText(label, text, text.Capacity);
+                    texts.Add(text.ToString());
+                    // The only button of an OK box has the id of Cancel.
+                    PostMessage(box, 0x0111, (IntPtr)(GetDlgItem(box, button) == IntPtr.Zero ? 2 : button), IntPtr.Zero);
+                    return;
+                }
+            };
+            timer.Start();
+            action();
+        }
+        return texts;
+    }
+
+    private static void Pump(int milliseconds)
+    {
+        var until = DateTime.UtcNow.AddMilliseconds(milliseconds);
+        while (DateTime.UtcNow < until)
+        {
+            Application.DoEvents();
+            System.Threading.Thread.Sleep(10);
+        }
+    }
+
+    private static DialogResult TypeAndCancel(string confirmLabel, int button, out List<string> texts)
+    {
+        using (var dialog = new FieldDialog("Test", null, confirmLabel))
+        {
+            dialog.Input("text", "Metin", "ilk", true);
+            dialog.Shown += delegate
+            {
+                Descendants(dialog).OfType<TextBox>().Single().Text = "kişisel metin";
+                dialog.BeginInvoke((Action)(() => ((Button)dialog.CancelButton).PerformClick()));
+            };
+            var result = DialogResult.None;
+            texts = AnswerBoxes(button, () => result = dialog.ShowDialog());
+            return result;
+        }
+    }
+
+    private static void CheckPrompts()
+    {
+        const int Ok = 1, Yes = 6;
+        List<string> texts;
+        // Leaving a form that sends text (AI, feedback, comparison) must offer to close it, never to "save", which would send.
+        if (TypeAndCancel("&Gönder", Ok, out texts) != DialogResult.Cancel || texts.Count != 1 || !texts[0].Contains("kaybolur"))
+            throw new Exception("Leaving a send dialog: " + string.Join("|", texts));
+        if (TypeAndCancel(null, Yes, out texts) != DialogResult.OK || texts.Count != 1 || !texts[0].Contains("Kaydetmek"))
+            throw new Exception("Leaving an editing form: " + string.Join("|", texts));
+    }
+
+    private static object Call(Editor editor, string name, params object[] values)
+    {
+        return typeof(Editor).GetMethod(name, Private).Invoke(editor, values);
+    }
+
+    private static T Member<T>(Editor editor, string name)
+    {
+        return (T)typeof(Editor).GetField(name, Private).GetValue(editor);
+    }
+
+    private static void CheckVisibleResults()
+    {
+        using (var editor = new Editor())
+        {
+            editor.Show();
+            var status = Member<Label>(editor, "status");
+            Call(editor, "ShowStatus", "Önceki işlem");
+            Call(editor, "WhereAmI");
+            if (!status.Text.StartsWith("Taslak:")) throw new Exception("F5 shows nothing on the screen: " + status.Text);
+            if (Member<string>(editor, "lastOperation") != "Önceki işlem") throw new Exception("F5 replaced the last operation.");
+
+            // Announcements on: no boxes. Off: main results are confirmed in a box, minor ones only in the status bar.
+            var boxes = AnswerBoxes(1, () => { Call(editor, "Save", "Kayıt eklendi."); Pump(500); });
+            if (boxes.Count != 0 || status.Text != "Kayıt eklendi.") throw new Exception("Unexpected box: " + string.Join("|", boxes));
+            Speech.Enabled = false;
+            try
+            {
+                boxes = AnswerBoxes(1, () => { Call(editor, "Save", "Kayıt eklendi."); Pump(600); });
+                if (boxes.Count != 1 || boxes[0] != "Kayıt eklendi.") throw new Exception("Silent mode shows no confirmation.");
+                boxes = AnswerBoxes(1, () => { Call(editor, "SetStatus", "Taşındı.", false); Pump(500); });
+                if (boxes.Count != 0) throw new Exception("A minor result opened a box.");
+            }
+            finally { Speech.Enabled = true; }
+        }
+    }
+
+    private static void CheckUpgradeAndDates(string root)
+    {
+        using (var editor = new Editor())
+        {
+            var commands = Member<List<ShortcutCommand>>(editor, "commands");
+            // F5 was free before 2026.12, so an older settings file may use it for another command.
+            string path = Path.Combine(root, "old-shortcuts.json");
+            Model.Write(path, new Data { { "new", (int)Keys.F5 }, { "find", (int)(Keys.Control | Keys.K) }, { "import", "bozuk" } });
+            var keys = Shortcuts.Load(path, commands);
+            if (keys["new"] != Keys.F5 || keys["find"] != (Keys.Control | Keys.K) || keys["whereAmI"] != Keys.None || keys["import"] != (Keys.Control | Keys.O))
+                throw new Exception("Custom shortcuts were lost after an update.");
+        }
+
+        Func<string, string, string[]> review = (start, end) =>
+        {
+            var cv = SampleCv();
+            var job = ((List<Data>)cv["experiences"])[0];
+            job["startDate"] = start;
+            job["endDate"] = end;
+            return CvReview.Findings(cv).Select(finding => finding.ToString()).ToArray();
+        };
+        foreach (string date in new[] { "03/2024", "2024", "Mart 2024", "mart 2024", "March 2024", "15.03.2024", "2024-03" })
+            if (review(date, "ONGOING").Length != 0) throw new Exception("Valid date reported: " + date + " " + review(date, "ONGOING")[0]);
+        if (review("2020", "unknown").Length != 1) throw new Exception("“unknown” was read as “now”.");
+        if (review("Mayıs 2024", "Mart 2024").Length != 1 || review("15.03.2024", "Mart 2024").Length != 0) throw new Exception("Order of dates with month names.");
+
+        var request = SampleCv();
+        ((Data)request["form"])["refRequest"] = true;
+        var last = Model.Paragraphs(request).Reverse().Take(2).ToArray();
+        if (last[1].Item2 != Model.SectionHeading || last[1].Item1 != "Referanslar") throw new Exception("References sentence has no heading.");
+    }
+
+    private static void CheckFirstCv()
+    {
+        using (var editor = new Editor())
+        {
+            editor.Show();
+            Call(editor, "AddDraft", "İlk CV", Model.NewCv(), null, null);
+            var sections = Member<ListBox>(editor, "sections");
+            var entries = Member<ListBox>(editor, "entries");
+            var status = Member<Label>(editor, "status");
+            if (!sections.GetItemText(sections.Items[0]).EndsWith("henüz boş")) throw new Exception("Empty personal section is not announced.");
+            if (!((string)Call(editor, "Progress")).Contains("0 / 10")) throw new Exception("Progress of an empty CV: " + Call(editor, "Progress"));
+
+            // Enter in an empty section opens the form for the first entry; saving it blank adds nothing.
+            sections.SelectedIndex = 2;
+            string title = null;
+            FillNext(dialog => { title = dialog.Text; });
+            Call(editor, "Edit", false, null);
+            if (title == null || !title.Contains("yeni kayıt")) throw new Exception("First entry form: " + title);
+            if (entries.Items.Count != 0 || !status.Text.Contains("boş")) throw new Exception("A blank entry was added: " + status.Text);
+            FillNext(dialog => Descendants(dialog).OfType<TextBox>().First().Text = "Eğitmen");
+            Call(editor, "Edit", false, null);
+            if (entries.Items.Count != 1 || !status.Text.Contains("Eğitmen")) throw new Exception("Added entry is not described: " + status.Text);
+            if (!((string)Call(editor, "Progress")).Contains("1 / 10")) throw new Exception("Progress after one entry: " + Call(editor, "Progress"));
+        }
+    }
+
+    private static void FillNext(Action<FieldDialog> fill)
+    {
+        var timer = new Timer { Interval = 40 };
+        timer.Tick += delegate
+        {
+            var dialog = Application.OpenForms.OfType<FieldDialog>().FirstOrDefault();
+            if (dialog == null) return;
+            timer.Dispose();
+            fill(dialog);
+            ((Button)dialog.AcceptButton).PerformClick();
+        };
+        timer.Start();
+    }
+
+    private static void CheckScreenSupport()
+    {
+        if (!IsProcessDPIAware()) throw new Exception("The program does not support display scaling.");
+        if (Environment.OSVersion.Version.Major < 10) throw new Exception("Windows version is reported as " + Environment.OSVersion.Version);
+        using (var form = new Form { MinimumSize = new System.Drawing.Size(5000, 4000), ShowInTaskbar = false })
+        {
+            Ui.KeepOnScreen(form);
+            form.Show();
+            Application.DoEvents();
+            if (!Screen.FromControl(form).WorkingArea.Contains(form.Bounds)) throw new Exception("A large window does not fit the screen: " + form.Bounds);
+            form.Hide();
+        }
+        using (var editor = new Editor())
+        {
+            Call(editor, "ApplyPreferences", new Preferences { TextSize = 2 });
+            if (editor.MainMenuStrip.Items[0].Font.Size < editor.Font.Size) throw new Exception("Menus ignore the text size.");
+        }
     }
 
     private static void CheckAccessibilityImprovements()
@@ -194,7 +423,7 @@ internal static class ReleaseSmoke
         Keys keys;
         foreach (string reserved in new[] { "Alt+D", "Alt+Shift+K", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+A" })
             if (Shortcuts.TryParse(reserved, out keys)) throw new Exception(reserved + " should be reserved.");
-        foreach (string allowed in new[] { "Ctrl+Shift+P", "F8", "Ctrl+Z", "Ctrl+Alt+D", "Ctrl+Shift+C" })
+        foreach (string allowed in new[] { "Ctrl+Shift+P", "F8", "Ctrl+Z", "Ctrl+Alt+D", "Ctrl+Shift+C", "Ctrl+Virgül", "Ctrl+Comma", "Ctrl+,", "Ctrl+Nokta", "Ctrl+." })
             if (!Shortcuts.TryParse(allowed, out keys)) throw new Exception(allowed + " should be allowed.");
     }
 

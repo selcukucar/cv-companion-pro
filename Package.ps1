@@ -25,7 +25,7 @@ if ($LASTEXITCODE -ne 0) { throw "Kurulum paketi derlenemedi ($LASTEXITCODE)." }
 
 New-Item -ItemType Directory -Path $portable -Force | Out-Null
 Get-ChildItem -LiteralPath $build | Copy-Item -Destination $portable -Recurse
-[IO.File]::WriteAllText((Join-Path $portable 'portable.mode'), "portable\n")
+[IO.File]::WriteAllText((Join-Path $portable 'portable.mode'), "portable`n")
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination $portable
 $runtimeLink = "[InternetShortcut]`r`nURL=https://dotnet.microsoft.com/download/dotnet-framework/net48`r`n"
 [IO.File]::WriteAllText((Join-Path $portable 'Microsoft .NET Framework 4.8.url'), $runtimeLink, [Text.Encoding]::ASCII)

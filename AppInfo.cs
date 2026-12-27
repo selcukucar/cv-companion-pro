@@ -8,9 +8,9 @@ using System.Reflection;
 [assembly: AssemblyCompany(AppInfo.Publisher)]
 [assembly: AssemblyCopyright(AppInfo.Copyright)]
 // Calendar versioning: year.month.patch. The first release of December 2026 is 2026.12, shown without the trailing .0.
-[assembly: AssemblyVersion("2026.12.0.0")]
-[assembly: AssemblyFileVersion("2026.12.0.0")]
-[assembly: AssemblyInformationalVersion("2026.12")]
+[assembly: AssemblyVersion("2026.12.1.0")]
+[assembly: AssemblyFileVersion("2026.12.1.0")]
+[assembly: AssemblyInformationalVersion("2026.12.1")]
 // csc.exe does not emit this attribute; without it .NET treats the app as legacy and disables accessibility improvements.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 

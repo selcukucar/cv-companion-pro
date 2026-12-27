@@ -18,13 +18,14 @@ internal sealed class ReviewDialog : Form
         ShowInTaskbar = false;
         Font = SystemFonts.MessageBoxFont;
         AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new Size(760, 420);
-        MinimumSize = new Size(510, 350);
+        ClientSize = Ui.Scale(760, 420);
+        MinimumSize = Ui.Scale(510, 350);
+        Ui.KeepOnScreen(this);
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(12) };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, Ui.Scale(80)));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         string count = items.Length == 0 ? L.T("Kontrol edilen alanlarda sorun bulunmadı.", "No issues were found in the checked fields.") : string.Format(L.T("{0} bulgu", items.Length == 1 ? "{0} finding" : "{0} findings"), items.Length);

@@ -77,7 +77,7 @@ internal sealed class ApiKeys
         }
         try
         {
-            using (var dialog = new FieldDialog(title) { Font = owner.Font, ClientSize = new System.Drawing.Size(640, 450) })
+            using (var dialog = new FieldDialog(title) { Font = owner.Font })
             {
                 dialog.Note(L.T("Anahtarlar bu Windows kullanıcısı için şifrelenir. Var olan anahtarı korumak için alanı boş bırakın. Kaldırma kutusunu işaretleyip Kaydet ile silebilirsiniz.",
                     "Keys are encrypted for this Windows user. Leave a field blank to keep its saved key. Check a remove box and choose Save to delete that key."));

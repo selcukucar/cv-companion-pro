@@ -26,22 +26,26 @@ internal static class Shortcuts
 {
     public static Dictionary<string, Keys> Load(string path, IList<ShortcutCommand> commands)
     {
-        var result = commands.ToDictionary(command => command.Id, command => command.Default);
-        if (!File.Exists(path)) return result;
+        if (!File.Exists(path)) return commands.ToDictionary(command => command.Id, command => command.Default);
 
         var saved = Model.Read(path) as Data;
         if (saved == null) throw new InvalidDataException();
+        // One unusable entry must not discard the user's other shortcuts.
+        var custom = new Dictionary<string, Keys>();
         foreach (var command in commands)
         {
             int encoded;
-            if (!saved.ContainsKey(command.Id)) continue;
-            if (!int.TryParse(Model.Value(saved, command.Id), out encoded) || !IsAllowed((Keys)encoded))
-                throw new InvalidDataException();
-            result[command.Id] = (Keys)encoded;
+            if (!saved.ContainsKey(command.Id) || !int.TryParse(Model.Value(saved, command.Id), out encoded)) continue;
+            var keys = (Keys)encoded;
+            if (IsAllowed(keys) && (keys == Keys.None || !custom.ContainsValue(keys))) custom[command.Id] = keys;
         }
-        var assigned = result.Values.Where(key => key != Keys.None).ToArray();
-        if (assigned.Length != assigned.Distinct().Count()) throw new InvalidDataException();
-        return result;
+        // A command added in a newer version gives way when the user already uses its default key for something else.
+        return commands.ToDictionary(command => command.Id, command =>
+        {
+            Keys keys;
+            if (custom.TryGetValue(command.Id, out keys)) return keys;
+            return custom.ContainsValue(command.Default) ? Keys.None : command.Default;
+        });
     }
 
     public static void Save(string path, Dictionary<string, Keys> assignments)
@@ -54,7 +58,7 @@ internal static class Shortcuts
     {
         if (keys == Keys.None) return "";
         string value = new KeysConverter().ConvertToInvariantString(keys);
-        return value.Replace("Control+", "Ctrl+").Replace("Oemcomma", "Comma");
+        return value.Replace("Control+", "Ctrl+").Replace("Oemcomma", L.T("Virgül", "Comma")).Replace("OemPeriod", L.T("Nokta", "Period"));
     }
 
     public static bool TryParse(string value, out Keys keys)
@@ -62,8 +66,10 @@ internal static class Shortcuts
         keys = Keys.None;
         value = value.Trim();
         if (value.Length == 0) return true;
-        if (value.EndsWith(",") || value.EndsWith("+Comma", StringComparison.OrdinalIgnoreCase))
-            value = value.Substring(0, value.LastIndexOf('+') + 1) + "Oemcomma";
+        string last = value.Substring(value.LastIndexOf('+') + 1).Trim();
+        string prefix = value.Substring(0, value.LastIndexOf('+') + 1);
+        if (new[] { ",", "Comma", "Virgül" }.Contains(last, StringComparer.OrdinalIgnoreCase)) value = prefix + "Oemcomma";
+        if (new[] { ".", "Period", "Nokta" }.Contains(last, StringComparer.OrdinalIgnoreCase)) value = prefix + "OemPeriod";
         try { keys = (Keys)new KeysConverter().ConvertFromInvariantString(value); }
         catch (ArgumentException) { return false; }
         catch (FormatException) { return false; }
@@ -112,9 +118,11 @@ internal sealed class ShortcutsDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new System.Drawing.Size(760, 455);
-        MinimumSize = new System.Drawing.Size(500, 350);
+        ClientSize = Ui.Scale(760, 455);
+        MinimumSize = Ui.Scale(500, 350);
+        Ui.KeepOnScreen(this);
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(14), ColumnCount = 1, RowCount = 5 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));

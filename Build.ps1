@@ -75,7 +75,7 @@ if (!(Test-Path -LiteralPath $compiler)) { throw '.NET Framework C# derleyicisi 
 $system = 'mscorlib','System','System.Core','System.Windows.Forms','System.Drawing','System.Web.Extensions','System.IO.Compression','System.Net.Http','System.Security','System.Xml','Accessibility','Facades\netstandard'
 $references = @($system | ForEach-Object { '/reference:' + (Join-Path $framework "$_.dll") })
 $references += '/reference:' + (Join-Path $outputFolder 'PdfSharp-gdi.dll')
-$sourceNames = 'Model','Main','FieldDialog','WordExport','PdfExport','CvReview','ReviewDialog','Preferences','HtmlGuide','Shortcuts','Language','AiSummary','SummaryDialog','ApiKeys','JobMatch','CvSearch','SearchDialog','AppPaths','ReleaseUpdates','FeedbackMessage','AppInfo','Speech'
+$sourceNames = 'Model','Main','FieldDialog','WordExport','PdfExport','CvReview','ReviewDialog','Preferences','HtmlGuide','Shortcuts','Language','AiSummary','SummaryDialog','ApiKeys','JobMatch','CvSearch','SearchDialog','AppPaths','ReleaseUpdates','FeedbackMessage','AppInfo','Speech','Ui'
 $sources = @($sourceNames | ForEach-Object { Join-Path $PSScriptRoot "$_.cs" })
 $target = '/target:winexe'
 $platform = '/platform:anycpu'
@@ -89,7 +89,8 @@ if ($TestSource) {
     $exe = Join-Path $outputFolder 'ReleaseSmoke.exe'
 }
 $icon = Join-Path $PSScriptRoot 'App.ico'
-& $compiler /nologo /noconfig /nostdlib+ $target $platform /optimize+ /warnaserror /nowarn:1685 "/out:$exe" "/win32icon:$icon" @references @entryPoint @sources
+$manifest = Join-Path $PSScriptRoot 'App.manifest'
+& $compiler /nologo /noconfig /nostdlib+ $target $platform /optimize+ /warnaserror /nowarn:1685 "/out:$exe" "/win32icon:$icon" "/win32manifest:$manifest" @references @entryPoint @sources
 if ($LASTEXITCODE -ne 0) { throw "Derleme başarısız ($LASTEXITCODE)." }
 
 $config = @"

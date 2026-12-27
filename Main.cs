@@ -58,6 +58,14 @@ internal static class Program
                     MessageBox.Show(L.T("Öz Geçmiş Asistanı zaten açık.", "CV Assistant is already open."), L.T("Öz Geçmiş Asistanı", "CV Assistant"));
                 return;
             }
+            // Every change is saved as it is made, so an unexpected error does not have to end the session.
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e)
+            {
+                MessageBox.Show(L.T("Beklenmeyen bir hata oluştu. Kaydedilmiş taslaklarınız etkilenmedi; çalışmaya devam edebilirsiniz. ",
+                    "An unexpected error occurred. Your saved drafts are not affected and you can keep working. ") + e.Exception.Message,
+                    AppInfo.Product, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            };
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             using (var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
@@ -105,6 +113,9 @@ internal sealed class Editor : Form
     private List<Data> documents = new List<Data>();
     private int active;
     private bool rendering, loadFailed, checkingUpdates;
+    private readonly System.Windows.Forms.Timer announceTimer = new System.Windows.Forms.Timer { Interval = 150 };
+    private string lastOperation = "", pendingMessage;
+    private bool pendingConfirm;
     private readonly string[] sectionTexts = new string[Model.Sections.Length];
     private string Library { get { return Path.Combine(directory, "taslaklar.json"); } }
     private string LibraryBackup { get { return Library + ".bak"; } }
@@ -125,8 +136,10 @@ internal sealed class Editor : Form
         Text = AppInfo.Product + " " + AppInfo.DisplayVersion;
         if (AppPaths.Portable) Text += L.T(" (Taşınabilir)", " (Portable)");
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(900, 560);
-        MinimumSize = new Size(700, 450);
+        ClientSize = Ui.Scale(900, 560);
+        MinimumSize = Ui.Scale(700, 450);
+        Ui.KeepOnScreen(this);
+        announceTimer.Tick += delegate { SpeakPending(); };
         AutoScaleMode = AutoScaleMode.Font;
         Font = SystemFonts.MessageBoxFont;
         var menu = new MenuStrip { AccessibleName = L.T("Ana menü", "Main menu"), TabStop = false };
@@ -151,7 +164,7 @@ internal sealed class Editor : Form
         Command(view, "whereAmI", L.T("&Neredeyim?", "&Where am I?"), Keys.F5, WhereAmI);
         Command(view, "sections", L.T("&Bölümlere git", "Go to &sections"), Keys.F3, () => sections.Focus());
         Command(view, "preview", L.T("&Düz metin önizlemesi", "Plain text &preview"), Keys.F4, Preview);
-        Command(view, "status", L.T("&Son işlem durumu", "&Last operation status"), Keys.F6, () => ReadText(L.T("Son işlem durumu", "Last operation status"), status.Text));
+        Command(view, "status", L.T("&Son işlem durumu", "&Last operation status"), Keys.F6, () => ReadText(L.T("Son işlem durumu", "Last operation status"), lastOperation));
         var tools = new ToolStripMenuItem(L.T("&Araçlar", "&Tools"));
         Command(tools, "review", L.T("&CV denetimi", "&Review CV"), Keys.F7, Review);
         Command(tools, "settings", L.T("&Ayarlar…", "&Settings…"), Keys.Control | Keys.Oemcomma, OpenPreferences);
@@ -228,7 +241,17 @@ internal sealed class Editor : Form
         sections.SelectedIndexChanged += delegate { if (!rendering) RenderRows(0); };
         entries.SelectedIndexChanged += delegate { if (!rendering) SetButtons(); };
         sections.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Edit(false); } };
-        entries.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Edit(false); } };
+        entries.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Edit(false); }
+            else if (e.KeyData == Keys.Delete) { e.SuppressKeyPress = true; Remove(); } };
+        // Insert adds an entry from either list; Delete removes the selected one (above).
+        KeyEventHandler insert = delegate(object s, KeyEventArgs e)
+        {
+            if (e.KeyData != Keys.Insert || !add.Enabled) return;
+            e.SuppressKeyPress = true;
+            Edit(true);
+        };
+        sections.KeyDown += insert;
+        entries.KeyDown += insert;
         entries.DoubleClick += delegate { Edit(false); };
         drafts.SelectedIndexChanged += delegate {
             if (rendering || drafts.SelectedIndex < 0) return;
@@ -271,12 +294,21 @@ internal sealed class Editor : Form
             Shown += delegate { RecoverLibrary(error); };
         }
         if (documents.Count == 0)
+        {
             documents.Add(new Data { { "name", L.T("İlk taslak", "First draft") }, { "data", Model.NewCv() } });
+            if (!loadFailed)
+                Shown += delegate
+                {
+                    SetStatus(L.T("Hoş geldiniz. İlk öz geçmişinize başlamak için Enter’a basın; kişisel bilgiler formu açılır. F5 nerede olduğunuzu söyler, F1 kullanım kılavuzunu açar.",
+                        "Welcome. Press Enter to start your first CV; the personal information form opens. F5 tells you where you are and F1 opens the user guide."));
+                };
+        }
         RenderDrafts();
         sections.SelectedIndex = 0;
-        SetStatus(loadFailed ? L.T("Yerel kayıt devre dışı.", "Local saving is disabled.") : L.T("Kılavuz ve kısayollar Yardım menüsünde.", "Find the guide and shortcuts in the Help menu."));
+        ShowStatus(loadFailed ? L.T("Yerel kayıt devre dışı.", "Local saving is disabled.") : L.T("Kılavuz ve kısayollar Yardım menüsünde.", "Find the guide and shortcuts in the Help menu."));
     }
 
+    /// <param name="message">The result to announce; without it only the status bar changes.</param>
     private bool Save(string message = null)
     {
         try
@@ -285,12 +317,13 @@ internal sealed class Editor : Form
             Directory.CreateDirectory(directory);
             // The previous library stays in taslaklar.json.bak so a damaged file can be recovered.
             Model.Write(Library, new Data { { "active", active }, { "drafts", documents } }, LibraryBackup);
-            SetStatus(message ?? L.T("Taslak kaydedildi.", "Draft saved."));
+            if (message == null) ShowStatus(L.T("Taslak kaydedildi.", "Draft saved."));
+            else SetStatus(message, true);
             return true;
         }
         catch (Exception error)
         {
-            SetStatus(L.T("Taslak kaydedilemedi.", "The draft could not be saved."));
+            ShowStatus(L.T("Taslak kaydedilemedi.", "The draft could not be saved."));
             Alert(L.T("Taslak kaydedilemedi. ", "The draft could not be saved. ") + error.Message);
             return false;
         }
@@ -340,9 +373,23 @@ internal sealed class Editor : Form
         sections.Focus();
     }
 
+    private bool Filled(Section section)
+    {
+        return section.Key == "form" ? !Model.IsBlank(section, (Data)Cv["form"]) : ((List<Data>)Cv[section.Key]).Count > 0;
+    }
+
+    /// <summary>How far the CV has come, so nobody has to walk through the list to find out.</summary>
+    private string Progress()
+    {
+        var empty = Model.Sections.Where(section => !Filled(section)).Select(section => section.Name).ToArray();
+        return string.Format(L.T("Doldurulan bölüm: {0} / {1}.", "Sections filled in: {0} / {1}."), Model.Sections.Length - empty.Length, Model.Sections.Length) +
+            (empty.Length == 0 ? "" : " " + L.T("Boş bölümler: ", "Empty sections: ") + string.Join(", ", empty) + ".");
+    }
+
     private string SectionText(Section section)
     {
-        if (section.Key == "form" || documents.Count == 0) return section.Name;
+        if (documents.Count == 0) return section.Name;
+        if (section.Key == "form") return section.Name + (Filled(section) ? "" : L.T(", henüz boş", ", still empty"));
         int count = ((List<Data>)Cv[section.Key]).Count;
         return section.Name + ", " + (count == 0 ? L.T("kayıt yok", "no entries") :
             string.Format(L.T("{0} kayıt", count == 1 ? "{0} entry" : "{0} entries"), count));
@@ -393,9 +440,9 @@ internal sealed class Editor : Form
         int index = entries.SelectedIndex;
         bool repeated = Current.Key != "form";
         sectionHint.Text = !repeated
-            ? L.T("Bu bölümdeki alanları açmak için Düzenle’yi seçin.", "Choose Edit to open the fields in this section.")
+            ? L.T("Bu bölümdeki alanları açmak için Enter’a basın.", "Press Enter to open the fields in this section.")
             : entries.Items.Count == 0
-                ? L.T("Bu bölümde henüz kayıt yok. Kayıt ekle ile başlayın.", "This section has no entries yet. Choose Add entry to begin.")
+                ? L.T("Bu bölümde henüz kayıt yok. İlk kaydı eklemek için Enter’a basın.", "This section has no entries yet. Press Enter to add the first one.")
                 : string.Format(L.T("{0} kayıt. Düzenlemek için bir kayıt seçin.",
                     entries.Items.Count == 1 ? "{0} entry. Select it to edit." : "{0} entries. Select an entry to edit."), entries.Items.Count);
         entries.Visible = repeated && entries.Items.Count > 0;
@@ -417,10 +464,13 @@ internal sealed class Editor : Form
         Section section = Current;
         bool personal = section.Key == "form";
         int index = entries.SelectedIndex;
-        if (!personal && !create && index < 0) { add.Focus(); return; }
+        // Enter in an empty section goes straight to the form for its first entry.
+        if (!personal && !create && index < 0) create = true;
         Data original = personal ? (Data)Cv["form"] : create ? new Data { { "id", Guid.NewGuid().ToString("N") } } : Rows[index];
         var changed = new Data(original);
-        using (var dialog = new FieldDialog(section.Name, initialField) { Font = Font })
+        string formTitle = personal ? section.Name :
+            section.Name + ": " + (create ? L.T("yeni kayıt", "new entry") : Model.EntryName(section, original, index));
+        using (var dialog = new FieldDialog(formTitle, initialField) { Font = Font })
         {
             foreach (var field in section.Fields)
             {
@@ -430,10 +480,16 @@ internal sealed class Editor : Form
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
             dialog.CopyTo(changed);
         }
+        if (create && Model.IsBlank(section, changed))
+        {
+            SetStatus(L.T("Form boş olduğu için kayıt eklenmedi.", "The form was empty, so no entry was added."), true);
+            return;
+        }
         if (personal) Cv["form"] = changed;
         else if (create) { Rows.Add(changed); index = Rows.Count - 1; }
         else Rows[index] = changed;
-        Save(create ? L.T("Kayıt eklendi.", "Entry added.") : L.T("Değişiklikler kaydedildi.", "Changes saved."));
+        Save(create ? string.Format(L.T("Eklendi: {0}. {1} bölümünde {2} kayıt var.", "Added: {0}. Entries in {1}: {2}."),
+            Model.EntryTitle(section, changed), section.Name, Rows.Count) : L.T("Değişiklikler kaydedildi.", "Changes saved."));
         RenderRows(index);
         if (!personal) entries.Focus();
     }
@@ -484,7 +540,7 @@ internal sealed class Editor : Form
         int index = entries.SelectedIndex;
         if (Current.Key == "form" || index < 0)
         {
-            SetStatus(L.T("Çoğaltmak için önce bir bölümdeki kaydı seçin.", "Select an entry in a section first."));
+            SetStatus(L.T("Çoğaltmak için önce bir bölümdeki kaydı seçin.", "Select an entry in a section first."), true);
             return;
         }
         var copy = Model.CopyCv(new Data { { "form", new Data() }, { Current.Key, new List<Data> { Rows[index] } } });
@@ -506,9 +562,11 @@ internal sealed class Editor : Form
         string where = string.Format(L.T("Taslak: {0}. Bölüm: {1}.", "Draft: {0}. Section: {1}."), drafts.Text, SectionText(Current));
         if (entries.SelectedIndex >= 0 && Current.Key != "form")
             where += " " + string.Format(L.T("Seçili kayıt: {0}, toplam {1}.", "Selected entry: {0} of {1}."), entries.Text, entries.Items.Count);
-        where += " " + string.Format(L.T("CV çıktı dili: {0}.", "CV output language: {0}."), OutputLanguage == "en" ? "English" : "Türkçe");
-        Control focused = ActiveControl ?? (Control)this;
-        if (!Speech.Announce(focused, where, true))
+        where += " " + string.Format(L.T("CV çıktı dili: {0}.", "CV output language: {0}."), OutputLanguage == "en" ? "English" : "Türkçe") + " " + Progress();
+        // Also shown in the status bar: Windows accepts announcements even when no screen reader is running.
+        // F6 still opens the last operation.
+        status.Text = where;
+        if (!Speech.Announce(ActiveControl ?? (Control)this, where, true))
             ReadText(L.T("Neredeyim?", "Where am I?"), where);
     }
 
@@ -517,7 +575,7 @@ internal sealed class Editor : Form
         DeletedRecord deleted;
         if (!lastDeletion.TryGetValue(Cv, out deleted))
         {
-            SetStatus(L.T("Bu taslakta geri alınacak silme işlemi yok.", "This draft has no deletion to undo."));
+            SetStatus(L.T("Bu taslakta geri alınacak silme işlemi yok.", "This draft has no deletion to undo."), true);
             return;
         }
 
@@ -549,6 +607,7 @@ internal sealed class Editor : Form
             Rows[index] = item;
             next = index;
         }
+        else SetStatus(string.Format(L.T("Kayıt {0}. sıraya taşındı.", "Entry moved to position {0}."), next + 1));
         RenderRows(next);
         entries.Focus();
     }
@@ -558,10 +617,15 @@ internal sealed class Editor : Form
         using (var dialog = new FieldDialog(title) { Font = Font })
         {
             dialog.Input("name", L.T("&Taslak adı", "&Draft name"), initial, false);
-            if (dialog.ShowDialog(this) != DialogResult.OK) return null;
-            var values = new Data();
-            dialog.CopyTo(values);
-            return Model.Value(values, "name").Trim();
+            while (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                var values = new Data();
+                dialog.CopyTo(values);
+                string name = Model.Value(values, "name").Trim();
+                if (name.Length > 0) return name;
+                Alert(L.T("Taslak adı boş olamaz. Bir ad yazın.", "The draft name cannot be empty. Enter a name."));
+            }
+            return null;
         }
     }
 
@@ -677,6 +741,7 @@ internal sealed class Editor : Form
         string previous = drafts.Text;
         documents[active]["name"] = name;
         if (!Save()) documents[active]["name"] = previous;
+        else SetStatus(string.Format(L.T("Taslağın adı “{0}” oldu.", "The draft is now named “{0}”."), name));
         RenderDrafts();
     }
 
@@ -742,13 +807,19 @@ internal sealed class Editor : Form
                 Alert(L.T("Dosya kaydedilemedi. ", "The file could not be saved. ") + error.Message);
                 return;
             }
-            status.Text = L.T("Dosya kaydedildi: ", "File saved: ") + Path.GetFileName(dialog.FileName);
+            string saved = (format == ExportFormat.Json ? L.T("Yedeğiniz hazır: ", "Your backup is ready: ") : L.T("Öz geçmişiniz hazır: ", "Your CV is ready: ")) +
+                Path.GetFileName(dialog.FileName);
             if (format == ExportFormat.Json)
             {
-                Confirm(this, status.Text, exportTitle);
+                SetStatus(saved, true);
                 return;
             }
-            if (MessageBox.Show(this, status.Text + Environment.NewLine + L.T("Şimdi açılsın mı?", "Open it now?"), exportTitle,
+            ShowStatus(saved);
+            int findings = CvReview.Findings(Cv).Count();
+            if (findings > 0)
+                saved += Environment.NewLine + string.Format(L.T("CV denetimi göz atmanızı önerdiği {0} nokta buldu; F7 ile açabilirsiniz.",
+                    findings == 1 ? "The CV review suggests checking {0} thing; press F7 to open it." : "The CV review suggests checking {0} things; press F7 to open it."), findings);
+            if (MessageBox.Show(this, saved + Environment.NewLine + L.T("Şimdi açılsın mı?", "Open it now?"), exportTitle,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             try { Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true }); }
             catch (Exception error) { Alert(L.T("Dosya açılamadı. ", "The file could not be opened. ") + error.Message); }
@@ -883,7 +954,7 @@ internal sealed class Editor : Form
                             "Close and reopen the app to apply the language change."),
                         L.T("Ayarlar", "Settings"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
-                SetStatus(L.T("Ayarlar kaydedildi.", "Settings saved."));
+                SetStatus(L.T("Ayarlar kaydedildi.", "Settings saved."), true);
             }
             catch (Exception error) { Alert(L.T("Ayarlar kaydedilemedi. ", "Settings could not be saved. ") + error.Message); }
         }
@@ -897,6 +968,9 @@ internal sealed class Editor : Form
         var previousHeading = headingFont;
         headingFont = new Font(Font, Font.Style | FontStyle.Bold);
         sectionsCaption.Font = sectionTitle.Font = headingFont;
+        // Menus keep the Windows menu font unless told otherwise, so they would ignore the text size setting.
+        MainMenuStrip.Font = Font;
+        if (Visible) Ui.Fit(this);
         if (previousHeading != null) previousHeading.Dispose();
         if (previous != null) previous.Dispose();
         preferences = selected;
@@ -905,24 +979,62 @@ internal sealed class Editor : Form
         Speech.Enabled = selected.Announce;
     }
 
-    /// <summary>Shows the message in the status bar and speaks it, unless announcements are turned off.</summary>
-    private void SetStatus(string message)
+    /// <summary>Shows the message in the status bar only, e.g. when a message box with the same text follows.</summary>
+    private void ShowStatus(string message)
     {
-        status.Text = message;
-        Control focused = ActiveForm != null ? ActiveForm.ActiveControl ?? (Control)ActiveForm : this;
-        Speech.Announce(focused ?? this, message);
+        status.Text = lastOperation = message;
+        announceTimer.Stop();
+        pendingMessage = null;
     }
 
-    /// <summary>Confirms a finished action: spoken when announcements are on, otherwise in a message box.</summary>
-    private void Confirm(IWin32Window owner, string message, string title)
+    /// <summary>
+    /// Shows the message in the status bar and speaks it. Speaking waits a moment, until the dialog has closed and
+    /// the focus has moved, because screen readers stop talking when the focus changes.
+    /// </summary>
+    /// <param name="confirm">With announcements off, show the message in a box. Leave false for minor results.</param>
+    private void SetStatus(string message, bool confirm = false)
     {
-        if (!Speech.Announce(Form.ActiveForm ?? this, message))
-            MessageBox.Show(owner, message, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        ShowStatus(message);
+        pendingMessage = message;
+        pendingConfirm = confirm;
+        announceTimer.Start();
     }
+
+    private void SpeakPending()
+    {
+        announceTimer.Stop();
+        string message = pendingMessage;
+        pendingMessage = null;
+        if (message == null || IsDisposed) return;
+        Form front = Ui.Front(this);
+        if (!Speech.Announce(front.ActiveControl ?? front, message) && pendingConfirm)
+            MessageBox.Show(front, message, AppInfo.Product, MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    /// <summary>Adds a copy button. The result is spoken and also shown next to the buttons.</summary>
+    private static void CopyButton(Control actions, Form dialog, Label result, string label, string content, string copied)
+    {
+        ButtonFor(actions, label, () =>
+        {
+            try { Clipboard.SetText(content, TextDataFormat.UnicodeText); }
+            catch (ExternalException)
+            {
+                MessageBox.Show(dialog, L.T("Pano şu anda kullanılamıyor. Yeniden deneyin.", "The clipboard is busy. Try again."),
+                    dialog.Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            result.Text = copied;
+            if (!Speech.Announce(dialog.ActiveControl ?? dialog, copied))
+                MessageBox.Show(dialog, copied, dialog.Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        });
+    }
+
+    private static Label CopyResult() { return new Label { AutoSize = true, Margin = new Padding(6, 9, 3, 3) }; }
 
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
+        if (disposing) announceTimer.Dispose();
         if (disposing && headingFont != null)
         {
             headingFont.Dispose();
@@ -955,8 +1067,8 @@ internal sealed class Editor : Form
         string title = string.Format(L.T("{0} hakkında", "About {0}"), AppInfo.Product);
         string content = AboutText();
         using (var dialog = new Form {
-            Text = title, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(600, 400),
-            MinimumSize = new Size(460, 320), AutoScaleMode = AutoScaleMode.Font, Font = Font,
+            Text = title, StartPosition = FormStartPosition.CenterParent, ClientSize = Ui.Scale(600, 400),
+            MinimumSize = Ui.Scale(460, 320), AutoScaleMode = AutoScaleMode.Font, Font = Font,
             ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false
         })
         {
@@ -964,6 +1076,7 @@ internal sealed class Editor : Form
                 AccessibleName = title, Text = content, ReadOnly = true, Multiline = true,
                 ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, TabIndex = 0
             };
+            Ui.KeepOnScreen(dialog);
             var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(6), TabIndex = 1 };
             Action<string> open = target =>
             {
@@ -977,17 +1090,12 @@ internal sealed class Editor : Form
                 string license = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "LICENSE");
                 open(File.Exists(license) ? license : ReleaseUpdates.Repository + "/blob/main/LICENSE");
             });
-            ButtonFor(actions, L.T("Bilgileri k&opyala", "Co&py details"), () =>
-            {
-                try
-                {
-                    Clipboard.SetText(content, TextDataFormat.UnicodeText);
-                    Confirm(dialog, L.T("Sürüm bilgileri panoya kopyalandı. Hata bildirirken yapıştırabilirsiniz.",
-                        "Version details copied. You can paste them when reporting a problem."), title);
-                }
-                catch (ExternalException) { Alert(L.T("Pano şu anda kullanılamıyor. Yeniden deneyin.", "The clipboard is busy. Try again.")); }
-            });
+            var copyResult = CopyResult();
+            CopyButton(actions, dialog, copyResult, L.T("Bilgileri k&opyala", "Co&py details"), content,
+                L.T("Sürüm bilgileri panoya kopyalandı. Hata bildirirken yapıştırabilirsiniz.",
+                    "Version details copied. You can paste them when reporting a problem."));
             var close = ButtonFor(actions, L.T("&Kapat", "&Close"), dialog.Close);
+            actions.Controls.Add(copyResult);
             dialog.Controls.Add(text);
             dialog.Controls.Add(actions);
             dialog.CancelButton = close;
@@ -1080,16 +1188,16 @@ internal sealed class Editor : Form
             // When a message box follows, only the status bar changes: the box itself is read by the screen reader.
             if (update == null)
             {
-                status.Text = string.Format(L.T("Öz Geçmiş Asistanı güncel. Kullandığınız sürüm: {0}.",
-                    "CV Assistant is up to date. You are using version {0}."), AppInfo.DisplayVersion);
-                MessageBox.Show(this, status.Text, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ShowStatus(string.Format(L.T("Öz Geçmiş Asistanı güncel. Kullandığınız sürüm: {0}.",
+                    "CV Assistant is up to date. You are using version {0}."), AppInfo.DisplayVersion));
+                MessageBox.Show(Ui.Front(this), status.Text, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            status.Text = string.Format(L.T("{0} sürümü indirilebilir. Kullandığınız sürüm: {1}.", "Version {0} is available. You are using version {1}."),
-                AppInfo.Display(update.Version), AppInfo.DisplayVersion);
+            ShowStatus(string.Format(L.T("{0} sürümü indirilebilir. Kullandığınız sürüm: {1}.", "Version {0} is available. You are using version {1}."),
+                AppInfo.Display(update.Version), AppInfo.DisplayVersion));
             string question = status.Text + Environment.NewLine + Environment.NewLine +
                 L.T("Dosyayı şimdi indirmek ister misiniz?", "Would you like to download the file now?");
-            if (MessageBox.Show(this, question, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+            if (MessageBox.Show(Ui.Front(this), question, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button1) != DialogResult.Yes) return;
 
             string saved;
@@ -1099,18 +1207,27 @@ internal sealed class Editor : Form
                     L.T("Kurulum dosyası (*.exe)|*.exe", "Setup file (*.exe)|*.exe")
             })
             {
-                if (save.ShowDialog(this) != DialogResult.OK) return;
+                if (save.ShowDialog(Ui.Front(this)) != DialogResult.OK) return;
                 SetStatus(L.T("Güncelleme indiriliyor. Bu birkaç saniye sürebilir.", "Downloading the update. This may take a few seconds."));
                 await ReleaseUpdates.Download(update, save.FileName);
                 saved = save.FileName;
             }
             if (IsDisposed || Disposing) return;
-            status.Text = L.T("Dosya indirildi ve SHA-256 özeti doğrulandı.", "The file was downloaded and its SHA-256 digest was verified.");
+            ShowStatus(L.T("Dosya indirildi ve SHA-256 özeti doğrulandı.", "The file was downloaded and its SHA-256 digest was verified."));
             if (AppPaths.Portable)
             {
-                MessageBox.Show(this, status.Text + Environment.NewLine + Environment.NewLine +
+                MessageBox.Show(Ui.Front(this), status.Text + Environment.NewLine + Environment.NewLine +
                     L.T("Güncellemek için programı kapatın ve ZIP dosyasını bu klasöre çıkarın. Data klasörünü silmeyin.",
                         "To update, close the app and extract the ZIP file into this folder. Keep the Data folder."),
+                    title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            // The download runs in the background. If a form was opened meanwhile, closing the app would lose what is typed there.
+            if (Ui.Front(this) != this)
+            {
+                MessageBox.Show(Ui.Front(this), status.Text + Environment.NewLine + Environment.NewLine +
+                    string.Format(L.T("Kurulum için önce açık pencerede işinizi bitirin, sonra programı kapatıp şu dosyayı çalıştırın: {0}",
+                        "To install it, finish your work in the open window, close the app and run this file: {0}"), saved),
                     title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -1125,7 +1242,7 @@ internal sealed class Editor : Form
         catch (Exception error)
         {
             if (IsDisposed || Disposing) return;
-            status.Text = L.T("Güncelleme işlemi tamamlanamadı.", "The update operation did not complete.");
+            ShowStatus(L.T("Güncelleme işlemi tamamlanamadı.", "The update operation did not complete."));
             Alert(status.Text + " " + error.Message);
         }
         finally { checkingUpdates = false; }
@@ -1133,36 +1250,30 @@ internal sealed class Editor : Form
 
     private void ReadText(string title, string content, bool allowCopy = false, string note = null)
     {
-        using (var dialog = new Form { Text = title, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(640, 450), AutoScaleMode = AutoScaleMode.Font, Font = Font })
+        using (var dialog = new Form { Text = title, StartPosition = FormStartPosition.CenterParent, ClientSize = Ui.Scale(640, 450), AutoScaleMode = AutoScaleMode.Font, Font = Font,
+            ShowInTaskbar = false, MinimizeBox = false })
         {
             var text = new TextBox { AccessibleName = title, AccessibleDescription = note, Text = content, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, TabIndex = 0 };
             var close = new Button { Text = L.T("&Kapat", "&Close"), DialogResult = DialogResult.Cancel, Dock = DockStyle.Bottom, TabIndex = 1, Height = 36 };
+            Ui.KeepOnScreen(dialog);
             dialog.Controls.Add(text);
             var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, TabIndex = 1 };
+            var copyResult = CopyResult();
             if (allowCopy)
-            {
-                ButtonFor(actions, L.T("Tüm metni k&opyala", "Co&py all text"), () =>
-                {
-                    try
-                    {
-                        Clipboard.SetText(content, TextDataFormat.UnicodeText);
-                        string copied = L.T("Metin panoya kopyalandı.", "Text copied to the clipboard.");
-                        status.Text = copied;
-                        Confirm(dialog, copied, title);
-                    }
-                    catch (System.Runtime.InteropServices.ExternalException)
-                    {
-                        MessageBox.Show(dialog, L.T("Pano şu anda kullanılamıyor. Yeniden deneyin.",
-                            "The clipboard is busy. Try again."), title, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
-                });
-            }
+                CopyButton(actions, dialog, copyResult, L.T("Tüm metni k&opyala", "Co&py all text"), content,
+                    L.T("Metin panoya kopyalandı.", "Text copied to the clipboard."));
             actions.Controls.Add(close);
+            actions.Controls.Add(copyResult);
             close.Dock = DockStyle.None;
             close.AutoSize = true;
             dialog.Controls.Add(actions);
             if (note != null)
-                dialog.Controls.Add(new Label { Text = note, Dock = DockStyle.Top, Height = 48, Padding = new Padding(8) });
+            {
+                var label = new Label { Text = note, Dock = DockStyle.Top, Padding = new Padding(8) };
+                // As tall as the wrapped text needs, also with large text.
+                label.SizeChanged += delegate { label.Height = label.GetPreferredSize(new Size(label.Width, 0)).Height; };
+                dialog.Controls.Add(label);
+            }
             dialog.CancelButton = close;
             dialog.ActiveControl = text;
             text.SelectionStart = 0;
@@ -1179,7 +1290,7 @@ internal sealed class Editor : Form
 
     private void Alert(string message)
     {
-        MessageBox.Show(this, message, L.T("Öz Geçmiş Asistanı", "CV Assistant"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+        MessageBox.Show(Ui.Front(this), message, L.T("Öz Geçmiş Asistanı", "CV Assistant"), MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 
     private static Button ButtonFor(Control parent, string text, Action action)
@@ -1199,7 +1310,7 @@ internal sealed class Editor : Form
             {
                 Shortcuts.Save(ShortcutsPath, dialog.Assignments);
                 ApplyShortcuts(dialog.Assignments);
-                SetStatus(L.T("Kısayollar kaydedildi.", "Shortcuts saved."));
+                SetStatus(L.T("Kısayollar kaydedildi.", "Shortcuts saved."), true);
             }
             catch (Exception error)
             {

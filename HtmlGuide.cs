@@ -9,17 +9,19 @@ internal static class HtmlGuide
         {"start", "Başlangıç ve klavyeyle gezinme", "Getting started and keyboard navigation",
             "Program açıldığında odak CV bölümleri listesindedir. Ok tuşlarıyla bölüm seçin; ekran okuyucu her bölümün adını ve kayıt sayısını söyler, örneğin “İş deneyimi, 3 kayıt”. Tab sonraki denetime, Shift+Tab önceki denetime geçer. Alt menü çubuğunu açar; menülerde ok tuşlarıyla dolaşın. Esc pencereleri kapatır.|" +
             "Ana penceredeki düğmelerin altı çizili harfleri vardır: Alt+N Düzenle, Alt+K Kayıt ekle, Alt+S Sil, Alt+R Yukarı taşı, Alt+Ğ Aşağı taşı. Alt+E Etkin taslak listesine, Alt+B bölüm listesine gider.|" +
-            "Nerede olduğunuzu unutursanız F5’e basın. Program etkin taslağı, bölümü, seçili kaydı ve CV çıktı dilini söyler.",
+            "Nerede olduğunuzu unutursanız F5’e basın. Program etkin taslağı, bölümü, seçili kaydı, CV çıktı dilini, kaç bölümün dolduğunu ve hangilerinin boş olduğunu söyler; aynı bilgi durum satırında da görünür.|" +
+            "Boş bir bölümde Enter doğrudan ilk kaydın formunu açar. Listelerde Insert yeni kayıt ekler, Delete seçili kaydı siler.",
             "When the app opens, focus is in the CV sections list. Use the arrow keys to choose a section; your screen reader reads each section’s name and entry count, for example “Work experience, 3 entries”. Tab moves to the next control and Shift+Tab to the previous one. Alt opens the menu bar; use the arrow keys in menus. Esc closes dialogs.|" +
             "Buttons in the main window have underlined access keys: Alt+I Edit, Alt+D Add entry, Alt+L Delete, Alt+U Move up, Alt+N Move down. Alt+A goes to the Active draft list and Alt+S to the sections list.|" +
-            "If you lose your place, press F5. The app tells you the active draft, section, selected entry and CV output language."},
+            "If you lose your place, press F5. The app tells you the active draft, section, selected entry, CV output language, how many sections are filled in and which are empty; the same text appears in the status bar.|" +
+            "In an empty section, Enter opens the form for the first entry. In the lists, Insert adds an entry and Delete removes the selected one."},
         {"speech", "Ekran okuyucu bildirimleri", "Screen reader announcements",
             "Program, sonucu olan her işlemi ekran okuyucunuza doğrudan söyler: kayıt eklendi, değişiklikler kaydedildi, kayıt silindi, dosya kaydedildi, arama sonucu sayısı ve panoya kopyalama gibi. Bu bildirimler NVDA, JAWS ve Windows Ekran Okuyucusu ile odak neredeyse orada okunur; durum satırını aramanız gerekmez.|" +
             "Soru soran pencereler, örneğin değişiklikleri kaydetmek isteyip istemediğiniz, açıldığı anda başlığı ve sorusuyla birlikte okunur. Düzenleme formlarının açıklaması da ilk alanla birlikte bir kez okunur.|" +
-            "Bildirimleri kapatmak için Araçlar → Ayarlar’da Otomatik durum duyuruları kutusunun işaretini kaldırın. Kapalıyken onaylar ileti kutusuyla gösterilir. Son bildirimi yeniden dinlemek için F6’ya basın.",
+            "Bildirimleri kapatmak için Araçlar → Ayarlar’da Otomatik durum duyuruları kutusunun işaretini kaldırın. Kapalıyken kaydetme, silme ve kopyalama gibi işlemler ileti kutusuyla onaylanır; kayıt taşıma gibi küçük sonuçlar yalnızca durum satırına yazılır. Son bildirimi yeniden dinlemek için F6’ya basın.",
             "The app speaks the result of every action directly through your screen reader: entry added, changes saved, entry deleted, file saved, the number of search results, text copied, and so on. NVDA, JAWS and Windows Narrator read these announcements wherever the focus is; you do not need to find the status bar.|" +
             "Dialogs that ask a question, such as whether to save your changes, are read with their title and question as soon as they open. The description of an editing form is read once, together with its first field.|" +
-            "To turn announcements off, clear Automatic status announcements under Tools → Settings. Confirmations then appear in message boxes. Press F6 to hear the last message again."},
+            "To turn announcements off, clear Automatic status announcements under Tools → Settings. Saving, deleting, copying and similar actions are then confirmed in message boxes; minor results, such as moving an entry, appear only in the status bar. Press F6 to hear the last message again."},
         {"drafts", "Taslaklar ve CV çıktı dili", "Drafts and CV output language",
             "Dosya → Yeni taslak (Ctrl+N) boş bir CV oluşturur. Etkin taslak listesinden başka bir CV’ye geçin. Aynı CV’yi farklı bir başvuruya uyarlamak için Etkin taslağı çoğalt’ı (Ctrl+Shift+N) seçin. Taslağı yeniden adlandır (F2) yalnızca taslak adını değiştirir. Etkin taslağı sil onay ister; son taslak silinemez.|" +
             "Dosya → CV çıktı dili, bu taslağın önizleme, Word, PDF ve düz metin başlıklarının ve yapay zekâ özetinin dilini seçer. Arayüz dili değişmez, yazdığınız metin çevrilmez. Böylece Türkçe arayüzle İngilizce CV hazırlayabilirsiniz.",
@@ -82,7 +84,9 @@ internal static class HtmlGuide
     private static readonly string[,] FixedKeys = {
         {"Ctrl+Enter", "Düzenleme formunu her alandan kaydet", "Ctrl+Enter", "Save the editing form from any field"},
         {"Enter", "Bölüm veya kayıt listesinde düzenlemeyi aç; çok satırlı alanda yeni satır", "Enter", "Open the form from the section or entry list; new line in a multi-line field"},
-        {"Esc", "Pencereyi kapat; kaydedilmemiş değişiklik varsa kaydetmek isteyip istemediğinizi sor", "Esc", "Close a dialog; asks whether to save unsaved changes"},
+        {"Esc", "Pencereyi kapat; kaydedilmemiş değişiklik varsa kaydetmek isteyip istemediğinizi sor; metin gönderen pencerelerde kapatmadan önce sor", "Esc", "Close a dialog; asks whether to save unsaved changes, or asks before closing in dialogs that send text"},
+        {"Insert", "Bölüm veya kayıt listesinde yeni kayıt ekle", "Insert", "Add an entry from the section or entry list"},
+        {"Delete", "Kayıt listesinde seçili kaydı sil", "Delete", "Delete the selected entry in the entry list"},
         {"Tab, Shift+Tab", "Sonraki veya önceki denetim", "Tab, Shift+Tab", "Next or previous control"},
         {"Alt", "Menü çubuğu", "Alt", "Menu bar"},
         {"Alt+E", "Etkin taslak listesi", "Alt+A", "Active draft list"},

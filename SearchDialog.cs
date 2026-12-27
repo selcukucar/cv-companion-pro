@@ -22,8 +22,9 @@ internal sealed class SearchDialog : Form
         AutoScaleMode = AutoScaleMode.Font;
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
-        ClientSize = new Size(770, 440);
-        MinimumSize = new Size(510, 340);
+        ClientSize = Ui.Scale(770, 440);
+        MinimumSize = Ui.Scale(510, 340);
+        Ui.KeepOnScreen(this);
         var layout = new TableLayoutPanel {
             Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(12)
         };
@@ -84,7 +85,12 @@ internal sealed class SearchDialog : Form
         Shown += delegate
         {
             if (selected >= 0 && RefreshResults(cv, selected)) matches.Focus();
-            else query.Focus();
+            else
+            {
+                query.Focus();
+                // The edited field may no longer match the search.
+                if (count.Text.Length > 0) Speech.Announce(query, count.Text);
+            }
         };
     }
 

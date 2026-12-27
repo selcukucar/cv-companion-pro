@@ -121,6 +121,13 @@ internal static class AiSummary
     {
         switch ((int)status)
         {
+            // Gemini answers 400 to a mistyped key.
+            case 400:
+                return string.Format(L.T("{0} isteği kabul etmedi. API anahtarını kontrol edin. HTTP 400.",
+                    "{0} did not accept the request. Check the API key. HTTP 400."), provider);
+            case 404:
+                return string.Format(L.T("Programın kullandığı {0} modeli bulunamadı. Yardım menüsünden güncellemeleri denetleyin. HTTP 404.",
+                    "The {0} model used by this app was not found. Check for updates in the Help menu. HTTP 404."), provider);
             case 401:
             case 403:
                 return string.Format(L.T("{0} anahtarı veya proje erişimi doğrulanamadı.",

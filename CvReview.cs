@@ -3,13 +3,13 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net.Mail;
+using System.Text.RegularExpressions;
 using Data = System.Collections.Generic.Dictionary<string, object>;
 
 internal static class CvReview
 {
-    private static readonly string[] DateFormats = {
-        "d.M.yyyy", "d/M/yyyy", "yyyy-MM-dd", "M/yyyy", "M.yyyy", "yyyy-MM", "yyyy"
-    };
+    private static readonly string[] DayFormats = { "d.M.yyyy", "d/M/yyyy", "yyyy-MM-dd" };
+    private static readonly string[] MonthFormats = { "M/yyyy", "M.yyyy", "yyyy-MM", "MMMM yyyy", "MMM yyyy" };
 
     public static string OutputNotes { get { return
         L.T("Word çıktısında bölümler Başlık 1, iş ve eğitim gibi kayıtlar Başlık 2 olarak işaretlenir. ", "In Word, sections use Heading 1 and entries such as jobs and schools use Heading 2. ") +
@@ -51,7 +51,7 @@ internal static class CvReview
                 if (Model.Checked(row, "current") && !Blank(row, "endDate"))
                     yield return new FieldReference(section, i, "endDate", label + L.T(": “Halen devam ediyor” seçili, ama bitiş tarihi de girilmiş. Çıktıda “Halen” yazılır; bitiş tarihini silin.",
                         ": “Ongoing” is checked but an end date is also entered. Exports show “Present”; clear the end date."));
-                foreach (string key in new[] { "startDate", "endDate" })
+                foreach (string key in new[] { "startDate", "endDate", "date" })
                     if (!Blank(row, key) && !(key == "endDate" && Model.Checked(row, "current")) && !ReadableDate(Model.Value(row, key)))
                         yield return new FieldReference(section, i, key, label + ", " + L.Field(section.Fields.First(field => field[0] == key)[1]) +
                             L.T(": tarih anlaşılamadı. Örneğin 03/2024 veya 2024 yazın.", ": the date was not recognized. Write it like 03/2024 or 2024."));
@@ -72,14 +72,40 @@ internal static class CvReview
 
     private static readonly string[] OngoingWords = { "halen", "devam", "günümüz", "present", "current", "ongoing", "now" };
 
-    /// <summary>True for dates such as 03/2024, 2024 or 15.03.2024, and for words like "Halen" or "Present".</summary>
+    /// <summary>True for dates such as 03/2024, 2024, Mart 2024 or 15.03.2024, and for words like "Halen" or "Present".</summary>
     private static bool ReadableDate(string text)
     {
+        DateTime first, last;
+        if (TryPeriod(text, out first, out last)) return true;
+        string[] words = Regex.Split(text, @"[^\p{L}]+");
+        return words.Any(word => OngoingWords.Any(ongoing =>
+            string.Equals(word, ongoing, StringComparison.OrdinalIgnoreCase) || word.ToLower(Model.Turkish) == ongoing));
+    }
+
+    /// <summary>Reads a day, month or year; <paramref name="last"/> is the last day of that period.</summary>
+    private static bool TryPeriod(string text, out DateTime first, out DateTime last)
+    {
         text = text.Trim();
-        DateTime ignored;
-        if (DateTime.TryParseExact(text, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out ignored)) return true;
-        string lower = text.ToLower(Model.Turkish);
-        return OngoingWords.Any(word => lower.Contains(word));
+        foreach (var culture in new[] { CultureInfo.InvariantCulture, Model.Turkish })
+        {
+            if (DateTime.TryParseExact(text, DayFormats, culture, DateTimeStyles.None, out first))
+            {
+                last = first;
+                return true;
+            }
+            if (DateTime.TryParseExact(text, MonthFormats, culture, DateTimeStyles.None, out first))
+            {
+                last = new DateTime(first.Year, first.Month, DateTime.DaysInMonth(first.Year, first.Month));
+                return true;
+            }
+            if (DateTime.TryParseExact(text, "yyyy", culture, DateTimeStyles.None, out first))
+            {
+                last = new DateTime(first.Year, 12, 31);
+                return true;
+            }
+        }
+        first = last = default(DateTime);
+        return false;
     }
 
     private static bool ValidEmail(string value)
@@ -107,18 +133,9 @@ internal static class CvReview
     private static bool ReversedDates(Data row)
     {
         if (Model.Checked(row, "current")) return false;
-        string startText = Model.Value(row, "startDate").Trim();
-        string endText = Model.Value(row, "endDate").Trim();
-        DateTime start, end;
-        if (!DateTime.TryParseExact(startText, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out start) ||
-            !DateTime.TryParseExact(endText, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out end))
-            return false;
-
+        DateTime start, end, ignored;
         // An end date given as a month or year includes that whole period.
-        if (endText.Length == 4)
-            end = new DateTime(end.Year, 12, 31);
-        else if (endText.Count(c => c == '/' || c == '.' || c == '-') == 1)
-            end = new DateTime(end.Year, end.Month, DateTime.DaysInMonth(end.Year, end.Month));
-        return end < start;
+        return TryPeriod(Model.Value(row, "startDate"), out start, out ignored) &&
+            TryPeriod(Model.Value(row, "endDate"), out ignored, out end) && end < start;
     }
 }

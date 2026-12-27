@@ -1,6 +1,6 @@
 # Öz Geçmiş Asistanı · CV Assistant
 
-Ekran okuyucu kullanıcıları için erişilebilir öz geçmiş hazırlama programı. Geliştirici: Selçuk Uçar. Güncel sürüm: 2026.12.
+Ekran okuyucu kullanıcıları için erişilebilir öz geçmiş hazırlama programı. Geliştirici: Selçuk Uçar. Güncel sürüm: 2026.12.1.
 
 [Windows sürümünü indir](https://github.com/selcukucar/cv-companion-pro/releases/latest) · [Electron arşivi](https://github.com/selcukucar/cv-companion-pro/tree/archive/electron-v4)
 
@@ -16,12 +16,12 @@ Türkçe ve İngilizce arayüz ve çıktı başlıkları desteklenir. Arayüz di
 
 ## Klavye ile kullanım
 
-- Kaydetme, kayıt ekleme, dışa aktarma, arama ve denetim sonuçları ekran okuyucuya doğrudan söylenir (UI Automation bildirimleri). Soru soran pencereler açıldıkları anda okunur. Ayarlar’daki Otomatik durum duyuruları kutusu bunu kapatır.
-- F5 (Neredeyim?) etkin taslağı, bölümü, seçili kaydı ve çıktı dilini söyler.
+- Kaydetme, kayıt ekleme, dışa aktarma, arama ve denetim sonuçları ekran okuyucuya doğrudan söylenir (UI Automation bildirimleri). Soru soran pencereler açıldıkları anda okunur. Ayarlar’daki Otomatik durum duyuruları kutusu bunu kapatır; o zaman kaydetme ve silme gibi işlemler ileti kutusuyla onaylanır.
+- F5 (Neredeyim?) etkin taslağı, bölümü, seçili kaydı, çıktı dilini ve hangi bölümlerin boş olduğunu söyler.
 - F1 çevrimdışı HTML kullanım kılavuzunu varsayılan tarayıcıda açar. İçindekiler bağlantılarıyla veya ekran okuyucunuzun başlık gezinmesiyle konu seçebilirsiniz.
 - Yardım → Klavye kısayolları bölümünden komutların etkin tuşlarını görün, değiştirin veya varsayılana döndürün.
 - Ctrl+Virgül ile yazı boyutu ve durum duyurusu ayarlarını açın. Ayarlar kullanıcı profilinde taslaklardan ayrı saklanır. Renkler Windows’un sistem ayarlarını izler.
-- F3 bölüm listesine gider. Ok tuşlarıyla bölüm seçin. Enter, düzenleme penceresini açar veya boş bir bölümde Kayıt ekle düğmesine gider.
+- F3 bölüm listesine gider. Ok tuşlarıyla bölüm seçin. Enter düzenleme penceresini açar; boş bir bölümde ilk kaydın formunu açar. Insert yeni kayıt ekler, Delete seçili kaydı siler.
 - Bölüm listesi her bölümün kayıt sayısını da okur, örneğin “İş deneyimi, 3 kayıt”.
 - Tab ve Shift+Tab, alanlar ve düğmeler arasında dolaşır. Kaydet ile değişiklikler yerel taslağa yazılır. Çok satırlı alanlarda Ctrl+Enter formu kaydeder. Değişiklik yaptıktan sonra Esc’e basarsanız kaydetmek isteyip istemediğiniz sorulur.
 - F4 düz metin önizlemesini açar. Tüm metni kopyala düğmesiyle CV’yi panoya alabilirsiniz.
@@ -40,7 +40,7 @@ Türkçe ve İngilizce arayüz ve çıktı başlıkları desteklenir. Arayüz di
 - Ctrl+Shift+P, seçilebilir metin, yer imleri, başlık ve liste etiketleri içeren A4 PDF oluşturur. PDF doğrudan uygulama tarafından üretilir.
 
 Kurulu sürümde taslaklar `%LOCALAPPDATA%\OzgecmisAsistaniDesktop\taslaklar.json` içinde saklanır. Her kayıtta önceki sürüm `taslaklar.json.bak` olarak tutulur; dosya bozulursa program açılışta yedeği geri yüklemeyi önerir. Yedeklerde kişisel bilgiler bulunabilir. Eski yedekten gelen fotoğraf JSON içinde korunur.
- alanlarında satırı `- ` ile başlatmak Word ve PDF’te gerçek madde işaretli liste oluşturur. İş, eğitim ve gönüllülük kayıtlarındaki Halen devam ediyor kutusu bitiş tarihi yerine Halen yazdırır. Kişisel bilgilerdeki bir kutu doğum tarihi, uyruk, askerlik ve medeni durumu çıktıdan çıkarır.
+Açıklama, özet ve beceri alanlarında satırı `- ` ile başlatmak Word ve PDF’te gerçek madde işaretli liste oluşturur. İş, eğitim ve gönüllülük kayıtlarındaki Halen devam ediyor kutusu bitiş tarihi yerine Halen yazdırır. Kişisel bilgilerdeki bir kutu doğum tarihi, uyruk, askerlik ve medeni durumu çıktıdan çıkarır.
 
 PDF içe aktarma, fotoğraf düzenleme ve ATS analizi bu önizlemenin kapsamı dışındadır.
 
@@ -55,7 +55,7 @@ Sağlayıcınızın kullanım ve veri işleme koşulları uygulanır. [Gemini AP
 Yardım → Geri bildirim, ad, soyad ve sorun veya öneri alanlarını açar. E-posta taslağı aç düğmesi, info@selcukucar.com adresine bir taslak hazırlar. Mesajı e-posta uygulamanızda gönderirsiniz. Yardım → Güncellemeleri denetle, desktop-v ile başlayan sürümleri arar. Yayımlanmış paketin SHA-256 özeti GitHub verisinde varsa paketi seçtiğiniz konuma indirebilir. Kurulu sürümde indirme bitince kurulum doğrudan başlatılabilir. Portable sürümü güncellerken uygulamayı kapatıp ZIP’i aynı klasöre çıkarın ve Data klasörünü saklayın.
 
 ## Sürüm numaraları ve yayın
- yıl ve ay ile numaralanır: 2026.12 Aralık 2026 sürümüdür, aynı aydaki düzeltmeler 2026.12.1 gibi numaralanır. Etiketler `desktop-v2026.12.0` biçimindedir. Yeni sürüm için `AppInfo.cs` içindeki `AssemblyVersion` değerini artırın, `release-notes/<sürüm>.md` dosyasını ekleyin ve Actions sekmesinde **Publish Windows release** iş akışını ana dalda çalıştırın. Denetim Masası’nda program yayıncı Selçuk Uçar ile görünür. Simge `tools/MakeIcon.cs` ile üretilir.
+Sürümler yıl ve ay ile numaralanır: 2026.12 Aralık 2026 sürümüdür, aynı aydaki düzeltmeler 2026.12.1 gibi numaralanır. Etiketler `desktop-v2026.12.0` biçimindedir. Yeni sürüm için `AppInfo.cs` içindeki `AssemblyVersion` değerini artırın, `release-notes/<sürüm>.md` dosyasını ekleyin ve Actions sekmesinde **Publish Windows release** iş akışını ana dalda çalıştırın. Denetim Masası’nda program yayıncı Selçuk Uçar ile görünür. Simge `tools/MakeIcon.cs` ile üretilir.
 
 ## Kaynak koddan derleme
 

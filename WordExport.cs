@@ -64,6 +64,13 @@ internal static class WordExport
                     Attr(x, "w", "11906");
                     Attr(x, "h", "16838");
                     x.WriteEndElement();
+                    // Stated explicitly: without it the margins depend on the program that opens the file.
+                    Start(x, "pgMar");
+                    foreach (string side in new[] { "top", "right", "bottom", "left" }) Attr(x, side, "1134");
+                    Attr(x, "header", "709");
+                    Attr(x, "footer", "709");
+                    Attr(x, "gutter", "0");
+                    x.WriteEndElement();
                     x.WriteEndElement();
                     x.WriteEndElement();
                     x.WriteEndElement();

@@ -49,8 +49,8 @@ internal sealed class PreferencesDialog : Form
     };
     private readonly CheckBox announce = new CheckBox {
         Text = L.T("Otomatik durum d&uyuruları", "Automatic status &announcements"), AutoSize = true,
-        AccessibleDescription = L.T("Açıkken kaydetme, dışa aktarma, kopyalama ve arama sonuçları ekran okuyucuya doğrudan söylenir. Kapalıyken onay pencereleri gösterilir.",
-            "When on, saving, exporting, copying and search results are spoken by your screen reader. When off, confirmation boxes are shown.")
+        AccessibleDescription = L.T("Açıkken kaydetme, dışa aktarma, kopyalama ve arama sonuçları ekran okuyucuya doğrudan söylenir. Kapalıyken kaydetme, silme ve kopyalama gibi işlemler ileti kutusuyla onaylanır.",
+            "When on, saving, exporting, copying and search results are spoken by your screen reader. When off, saving, deleting, copying and similar actions are confirmed in message boxes.")
     };
 
     public PreferencesDialog(Preferences preferences, string keysPath)
@@ -60,7 +60,8 @@ internal sealed class PreferencesDialog : Form
         ShowInTaskbar = false;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        MinimumSize = new Size(430, 200);
+        MinimumSize = Ui.Scale(430, 200);
+        Ui.KeepOnScreen(this);
         AutoScaleMode = AutoScaleMode.Font;
         Font = SystemFonts.MessageBoxFont;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, Padding = new Padding(14) };
