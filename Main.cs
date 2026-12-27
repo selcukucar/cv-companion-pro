@@ -130,6 +130,8 @@ internal sealed class Editor : Form
     private Data Cv { get { return (Data)documents[active]["data"]; } }
     private Section Current { get { return (Section)sections.SelectedItem; } }
     private List<Data> Rows { get { return (List<Data>)Cv[Current.Key]; } }
+    /// <summary>The selected entry, or -1 when nothing or the "add a new entry" row at the end of the list is selected.</summary>
+    private int SelectedRow { get { return Current.Key != "form" && entries.SelectedIndex < Rows.Count ? entries.SelectedIndex : -1; } }
 
     public Editor()
     {
@@ -240,8 +242,17 @@ internal sealed class Editor : Form
         sections.Items.AddRange(Model.Sections);
         sections.SelectedIndexChanged += delegate { if (!rendering) RenderRows(0); };
         entries.SelectedIndexChanged += delegate { if (!rendering) SetButtons(); };
-        sections.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Edit(false); } };
+        // The same rule in every section: Enter goes one step in, Esc one step back.
+        // Section list -> form, or entry list -> form of the entry or of a new one.
+        sections.KeyDown += delegate(object s, KeyEventArgs e)
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            if (entries.Enabled) entries.Focus();
+            else Edit(false);
+        };
         entries.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Edit(false); }
+            else if (e.KeyData == Keys.Escape) { e.SuppressKeyPress = true; sections.Focus(); }
             else if (e.KeyData == Keys.Delete) { e.SuppressKeyPress = true; Remove(); } };
         // Insert adds an entry from either list; Delete removes the selected one (above).
         KeyEventHandler insert = delegate(object s, KeyEventArgs e)
@@ -429,42 +440,49 @@ internal sealed class Editor : Form
         entries.AccessibleName = string.Format(L.T("{0} kayıtları", "{0} entries"), Current.Name);
         entries.Items.Clear();
         if (Current.Key != "form")
+        {
             for (int i = 0; i < Rows.Count; i++) entries.Items.Add(Model.EntryName(Current, Rows[i], i));
-        if (entries.Items.Count > 0) entries.SelectedIndex = Math.Max(0, Math.Min(selected, entries.Items.Count - 1));
+            if (Rows.Count > 0)
+            {
+                entries.Items.Add(L.T("Yeni kayıt ekle…", "Add a new entry…"));
+                entries.SelectedIndex = Math.Max(0, Math.Min(selected, Rows.Count - 1));
+            }
+        }
         rendering = false;
         SetButtons();
     }
 
     private void SetButtons()
     {
-        int index = entries.SelectedIndex;
+        int index = SelectedRow;
         bool repeated = Current.Key != "form";
+        int count = repeated ? Rows.Count : 0;
         sectionHint.Text = !repeated
             ? L.T("Bu bölümdeki alanları açmak için Enter’a basın.", "Press Enter to open the fields in this section.")
-            : entries.Items.Count == 0
+            : count == 0
                 ? L.T("Bu bölümde henüz kayıt yok. İlk kaydı eklemek için Enter’a basın.", "This section has no entries yet. Press Enter to add the first one.")
-                : string.Format(L.T("{0} kayıt. Düzenlemek için bir kayıt seçin.",
-                    entries.Items.Count == 1 ? "{0} entry. Select it to edit." : "{0} entries. Select an entry to edit."), entries.Items.Count);
-        entries.Visible = repeated && entries.Items.Count > 0;
+                : string.Format(L.T("{0} kayıt. Kayıtlara geçmek için Enter’a basın; yeni kayıt satırı listenin sonundadır.",
+                    (count == 1 ? "{0} entry." : "{0} entries.") + " Press Enter to go to the list; the row for a new entry is at the end."), count);
+        entries.Visible = count > 0;
         entries.TabStop = entries.Visible;
         entries.Enabled = entries.TabStop;
         // The hint label cannot take focus, so it is also read with the section list and the next button.
         sections.AccessibleDescription = sectionHint.Text;
-        add.AccessibleDescription = repeated && entries.Items.Count == 0 ? sectionHint.Text : null;
+        add.AccessibleDescription = repeated && count == 0 ? sectionHint.Text : null;
         edit.AccessibleDescription = repeated ? null : sectionHint.Text;
         add.Enabled = repeated;
         edit.Enabled = !repeated || index >= 0;
         remove.Enabled = index >= 0;
         up.Enabled = index > 0;
-        down.Enabled = index >= 0 && index + 1 < entries.Items.Count;
+        down.Enabled = index >= 0 && index + 1 < count;
     }
 
     private void Edit(bool create, string initialField = null)
     {
         Section section = Current;
         bool personal = section.Key == "form";
-        int index = entries.SelectedIndex;
-        // Enter in an empty section goes straight to the form for its first entry.
+        int index = SelectedRow;
+        // Without a selected entry (an empty section or the last row of the list) this opens the form for a new one.
         if (!personal && !create && index < 0) create = true;
         Data original = personal ? (Data)Cv["form"] : create ? new Data { { "id", Guid.NewGuid().ToString("N") } } : Rows[index];
         var changed = new Data(original);
@@ -523,7 +541,7 @@ internal sealed class Editor : Form
 
     private void Remove()
     {
-        int index = entries.SelectedIndex;
+        int index = SelectedRow;
         if (index < 0 || MessageBox.Show(this, entries.Text + L.T(" silinsin mi?", " — delete this entry?"), L.T("Kaydı sil", "Delete entry"), MessageBoxButtons.YesNo,
             MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         Data removed = Rows[index];
@@ -537,7 +555,7 @@ internal sealed class Editor : Form
 
     private void DuplicateEntry()
     {
-        int index = entries.SelectedIndex;
+        int index = SelectedRow;
         if (Current.Key == "form" || index < 0)
         {
             SetStatus(L.T("Çoğaltmak için önce bir bölümdeki kaydı seçin.", "Select an entry in a section first."), true);
@@ -560,8 +578,8 @@ internal sealed class Editor : Form
     private void WhereAmI()
     {
         string where = string.Format(L.T("Taslak: {0}. Bölüm: {1}.", "Draft: {0}. Section: {1}."), drafts.Text, SectionText(Current));
-        if (entries.SelectedIndex >= 0 && Current.Key != "form")
-            where += " " + string.Format(L.T("Seçili kayıt: {0}, toplam {1}.", "Selected entry: {0} of {1}."), entries.Text, entries.Items.Count);
+        if (SelectedRow >= 0)
+            where += " " + string.Format(L.T("Seçili kayıt: {0}, toplam {1}.", "Selected entry: {0} of {1}."), entries.Text, Rows.Count);
         where += " " + string.Format(L.T("CV çıktı dili: {0}.", "CV output language: {0}."), OutputLanguage == "en" ? "English" : "Türkçe") + " " + Progress();
         // Also shown in the status bar: Windows accepts announcements even when no screen reader is running.
         // F6 still opens the last operation.
@@ -596,7 +614,7 @@ internal sealed class Editor : Form
 
     private void MoveRow(int direction)
     {
-        int index = entries.SelectedIndex, next = index + direction;
+        int index = SelectedRow, next = index + direction;
         if (index < 0 || next < 0 || next >= Rows.Count) return;
         Data item = Rows[index];
         Rows[index] = Rows[next];

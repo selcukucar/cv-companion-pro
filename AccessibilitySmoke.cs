@@ -327,9 +327,43 @@ internal static class ReleaseSmoke
             if (entries.Items.Count != 0 || !status.Text.Contains("boş")) throw new Exception("A blank entry was added: " + status.Text);
             FillNext(dialog => Descendants(dialog).OfType<TextBox>().First().Text = "Eğitmen");
             Call(editor, "Edit", false, null);
-            if (entries.Items.Count != 1 || !status.Text.Contains("Eğitmen")) throw new Exception("Added entry is not described: " + status.Text);
+            if (entries.Items.Count != 2 || !status.Text.Contains("Eğitmen")) throw new Exception("Added entry is not described: " + status.Text);
             if (!((string)Call(editor, "Progress")).Contains("1 / 10")) throw new Exception("Progress after one entry: " + Call(editor, "Progress"));
+
+            // The same keys work in every section, without Tab: Enter goes in, Esc goes back.
+            sections.Focus();
+            Press(sections, Keys.Enter);
+            if (!entries.Focused || entries.SelectedIndex != 0) throw new Exception("Enter does not lead to the entries.");
+            entries.SelectedIndex = 1;
+            title = null;
+            FillNext(dialog => { title = dialog.Text; Descendants(dialog).OfType<TextBox>().First().Text = "Editör"; });
+            Press(entries, Keys.Enter);
+            if (title == null || !title.Contains("yeni kayıt") || entries.Items.Count != 3 || entries.SelectedIndex != 1)
+                throw new Exception("The last row does not add an entry: " + title);
+            FillNext(dialog => { title = dialog.Text; });
+            Press(entries, Keys.Enter);
+            if (!title.Contains("Editör")) throw new Exception("Enter does not edit the selected entry: " + title);
+            Press(entries, Keys.Escape);
+            if (!sections.Focused) throw new Exception("Esc does not lead back to the sections.");
+            entries.SelectedIndex = 2;
+            Call(editor, "Remove");
+            if (entries.Items.Count != 3) throw new Exception("The new entry row could be deleted.");
+            for (int i = 0; i < sections.Items.Count; i++)
+            {
+                if (i == 2) continue;
+                sections.SelectedIndex = i;
+                title = null;
+                FillNext(dialog => { title = dialog.Text; });
+                Press(sections, Keys.Enter);
+                if (title == null) throw new Exception("Enter opens no form in " + sections.GetItemText(sections.Items[i]));
+            }
         }
+    }
+
+    private static void Press(Control control, Keys key)
+    {
+        PostMessage(control.Handle, 0x0100, (IntPtr)(int)key, IntPtr.Zero);
+        Pump(150);
     }
 
     private static void FillNext(Action<FieldDialog> fill)

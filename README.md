@@ -21,7 +21,7 @@ Türkçe ve İngilizce arayüz ve çıktı başlıkları desteklenir. Arayüz di
 - F1 çevrimdışı HTML kullanım kılavuzunu varsayılan tarayıcıda açar. İçindekiler bağlantılarıyla veya ekran okuyucunuzun başlık gezinmesiyle konu seçebilirsiniz.
 - Yardım → Klavye kısayolları bölümünden komutların etkin tuşlarını görün, değiştirin veya varsayılana döndürün.
 - Ctrl+Virgül ile yazı boyutu ve durum duyurusu ayarlarını açın. Ayarlar kullanıcı profilinde taslaklardan ayrı saklanır. Renkler Windows’un sistem ayarlarını izler.
-- F3 bölüm listesine gider. Ok tuşlarıyla bölüm seçin. Enter düzenleme penceresini açar; boş bir bölümde ilk kaydın formunu açar. Insert yeni kayıt ekler, Delete seçili kaydı siler.
+- F3 bölüm listesine gider. Ok tuşlarıyla bölüm seçin. Enter her bölümde bir adım ilerletir, Esc geri götürür: tek formlu veya boş bölümde formu açar, kayıt bulunan bölümde kayıt listesine geçer. Listenin sonundaki “Yeni kayıt ekle” satırı yeni kayıt açar. Insert yeni kayıt ekler, Delete seçili kaydı siler.
 - Bölüm listesi her bölümün kayıt sayısını da okur, örneğin “İş deneyimi, 3 kayıt”.
 - Tab ve Shift+Tab, alanlar ve düğmeler arasında dolaşır. Kaydet ile değişiklikler yerel taslağa yazılır. Çok satırlı alanlarda Ctrl+Enter formu kaydeder. Değişiklik yaptıktan sonra Esc’e basarsanız kaydetmek isteyip istemediğiniz sorulur.
 - F4 düz metin önizlemesini açar. Tüm metni kopyala düğmesiyle CV’yi panoya alabilirsiniz.
